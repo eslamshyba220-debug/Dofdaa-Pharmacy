@@ -1,0 +1,495 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { CATEGORIES } from '../data/categories';
+import { PRODUCTS } from '../data/products';
+import {
+  AppView,
+  CartItem,
+  Language,
+  LocalizedText,
+  OrderReceipt,
+  Product,
+} from '../types/pharmacy';
+
+export interface FlyingParticle {
+  id: string;
+  image: string;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+}
+
+interface UserProfile {
+  signedIn: boolean;
+  name: string;
+  email: string;
+  avatarInitials: string;
+}
+
+interface StoreContextValue {
+  lang: Language;
+  setLang: (lang: Language) => void;
+  toggleLang: () => void;
+  t: (text: LocalizedText) => string;
+
+  view: AppView;
+  selectedCategoryId: string | null;
+  selectedSubCategoryId: string | null;
+  selectedConcernId: string | null;
+  selectedProductId: string | null;
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+
+  navigateHome: () => void;
+  navigateCategory: (
+    categoryId: string | null,
+    subCategoryId?: string | null,
+    concernId?: string | null
+  ) => void;
+  navigateProduct: (productId: string) => void;
+  navigateWishlist: () => void;
+  navigateSearch: (query: string) => void;
+
+  cart: CartItem[];
+  cartCount: number;
+  cartSubtotal: number;
+  promoCode: string;
+  setPromoCode: (code: string) => void;
+  discountAmount: number;
+  cartTotal: number;
+  freeShippingThreshold: number;
+  addToCart: (
+    product: Product,
+    quantity?: number,
+    variant?: string,
+    sourceEl?: HTMLElement | null
+  ) => void;
+  updateCartQty: (productId: string, variant: string | undefined, delta: number) => void;
+  removeFromCart: (productId: string, variant?: string) => void;
+  clearCart: () => void;
+
+  wishlistIds: string[];
+  toggleWishlist: (productId: string) => void;
+  isWishlisted: (productId: string) => boolean;
+
+  isCartOpen: boolean;
+  setIsCartOpen: (open: boolean) => void;
+  isQuizOpen: boolean;
+  setIsQuizOpen: (open: boolean) => void;
+  isAccountOpen: boolean;
+  setIsAccountOpen: (open: boolean) => void;
+
+  cartIconRef: React.RefObject<HTMLButtonElement | null>;
+  mobileCartIconRef: React.RefObject<HTMLButtonElement | null>;
+  flyingParticles: FlyingParticle[];
+  cartBounceKey: number;
+
+  user: UserProfile;
+  signInDemo: () => void;
+  signOutDemo: () => void;
+  orders: OrderReceipt[];
+  placeOrder: (receipt: OrderReceipt) => void;
+
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [lang, setLangState] = useState<Language>('en');
+  const [view, setView] = useState<AppView>('home');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedSubCategoryId, setSelectedSubCategoryId] = useState<string | null>(null);
+  const [selectedConcernId, setSelectedConcernId] = useState<string | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('nabat_cart_v1');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('nabat_wishlist_v1');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore
+    }
+    return ['skin-2', 'vit-4'];
+  });
+
+  const [promoCode, setPromoCode] = useState('');
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isQuizOpen, setIsQuizOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
+
+  const [flyingParticles, setFlyingParticles] = useState<FlyingParticle[]>([]);
+  const [cartBounceKey, setCartBounceKey] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [user, setUser] = useState<UserProfile>(() => {
+    const signedIn = localStorage.getItem('dofdaa_signed_in_v1') === 'true';
+    return {
+      signedIn,
+      name: signedIn ? 'Eslam Shyba' : 'Guest',
+      email: signedIn ? 'eslamshyba220@gmail.com' : '',
+      avatarInitials: signedIn ? 'ES' : 'G',
+    };
+  });
+
+  const [orders, setOrders] = useState<OrderReceipt[]>([
+    {
+      orderNumber: 'NC-84920',
+      date: '2026-11-18',
+      total: 1935,
+      paymentMethod: 'cod',
+      customerName: 'Eslam Shyba',
+      address: '5th Settlement, New Cairo',
+      itemsCount: 3,
+    },
+  ]);
+
+  const cartIconRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCartIconRef = useRef<HTMLButtonElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('nabat_cart_v1', JSON.stringify(cart));
+    } catch {
+      // ignore
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('nabat_wishlist_v1', JSON.stringify(wishlistIds));
+    } catch {
+      // ignore
+    }
+  }, [wishlistIds]);
+
+  const setLang = useCallback((next: Language) => {
+    setLangState(next);
+  }, []);
+
+  const toggleLang = useCallback(() => {
+    setLangState((prev) => (prev === 'en' ? 'ar' : 'en'));
+  }, []);
+
+  const t = useCallback(
+    (text: LocalizedText) => (lang === 'ar' ? text.ar : text.en),
+    [lang]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 2800);
+  }, []);
+
+  const scrollTopSmooth = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateHome = useCallback(() => {
+    setView('home');
+    setSelectedCategoryId(null);
+    setSelectedSubCategoryId(null);
+    setSelectedConcernId(null);
+    setSelectedProductId(null);
+    scrollTopSmooth();
+  }, []);
+
+  const navigateCategory = useCallback(
+    (
+      categoryId: string | null,
+      subCategoryId: string | null = null,
+      concernId: string | null = null
+    ) => {
+      setView('category');
+      setSelectedCategoryId(categoryId);
+      setSelectedSubCategoryId(subCategoryId);
+      setSelectedConcernId(concernId);
+      setSelectedProductId(null);
+      scrollTopSmooth();
+    },
+    []
+  );
+
+  const navigateProduct = useCallback((productId: string) => {
+    setView('product');
+    setSelectedProductId(productId);
+    scrollTopSmooth();
+  }, []);
+
+  const navigateWishlist = useCallback(() => {
+    setView('wishlist');
+    scrollTopSmooth();
+  }, []);
+
+  const navigateSearch = useCallback((query: string) => {
+    setSearchQuery(query);
+    setView('search');
+    scrollTopSmooth();
+  }, []);
+
+  const triggerFlyAnimation = useCallback((image: string, sourceEl?: HTMLElement | null) => {
+    const targetEl =
+      window.innerWidth < 768 && mobileCartIconRef.current
+        ? mobileCartIconRef.current
+        : cartIconRef.current;
+
+    if (!sourceEl || !targetEl) {
+      setCartBounceKey((k) => k + 1);
+      return;
+    }
+
+    const srcRect = sourceEl.getBoundingClientRect();
+    const tgtRect = targetEl.getBoundingClientRect();
+
+    const particleId = `fly-${Date.now()}-${Math.random()}`;
+    const particle: FlyingParticle = {
+      id: particleId,
+      image,
+      startX: srcRect.left + srcRect.width / 2,
+      startY: srcRect.top + srcRect.height / 2,
+      endX: tgtRect.left + tgtRect.width / 2,
+      endY: tgtRect.top + tgtRect.height / 2,
+    };
+
+    setFlyingParticles((prev) => [...prev, particle]);
+
+    window.setTimeout(() => {
+      setCartBounceKey((k) => k + 1);
+    }, 520);
+
+    window.setTimeout(() => {
+      setFlyingParticles((prev) => prev.filter((p) => p.id !== particleId));
+    }, 680);
+  }, []);
+
+  const addToCart = useCallback(
+    (
+      product: Product,
+      quantity = 1,
+      variant?: string,
+      sourceEl?: HTMLElement | null
+    ) => {
+      if (!product.inStock) return;
+      const resolvedVariant = variant ?? product.variants?.[0] ?? product.size;
+
+      setCart((prev) => {
+        const existingIdx = prev.findIndex(
+          (item) =>
+            item.product.id === product.id &&
+            item.selectedVariant === resolvedVariant
+        );
+        if (existingIdx > -1) {
+          const updated = [...prev];
+          updated[existingIdx] = {
+            ...updated[existingIdx],
+            quantity: updated[existingIdx].quantity + quantity,
+          };
+          return updated;
+        }
+        return [...prev, { product, quantity, selectedVariant: resolvedVariant }];
+      });
+
+      triggerFlyAnimation(product.image, sourceEl);
+      showToast(
+        lang === 'ar'
+          ? `تمت إضافة "${product.name.ar}" إلى السلة`
+          : `Added "${product.name.en}" to bag`
+      );
+    },
+    [lang, showToast, triggerFlyAnimation]
+  );
+
+  const updateCartQty = useCallback(
+    (productId: string, variant: string | undefined, delta: number) => {
+      setCart((prev) =>
+        prev
+          .map((item) => {
+            if (item.product.id === productId && item.selectedVariant === variant) {
+              const nextQty = item.quantity + delta;
+              return nextQty > 0 ? { ...item, quantity: nextQty } : null;
+            }
+            return item;
+          })
+          .filter(Boolean) as CartItem[]
+      );
+    },
+    []
+  );
+
+  const removeFromCart = useCallback((productId: string, variant?: string) => {
+    setCart((prev) =>
+      prev.filter(
+        (item) =>
+          !(item.product.id === productId && item.selectedVariant === variant)
+      )
+    );
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+  }, []);
+
+  const toggleWishlist = useCallback(
+    (productId: string) => {
+      setWishlistIds((prev) => {
+        const exists = prev.includes(productId);
+        const prod = PRODUCTS.find((p) => p.id === productId);
+        if (prod) {
+          showToast(
+            exists
+              ? lang === 'ar'
+                ? 'تمت الإزالة من المفضلة'
+                : 'Removed from wishlist'
+              : lang === 'ar'
+                ? 'تم الحفظ في المفضلة'
+                : 'Saved to wishlist'
+          );
+        }
+        return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+      });
+    },
+    [lang, showToast]
+  );
+
+  const isWishlisted = useCallback(
+    (productId: string) => wishlistIds.includes(productId),
+    [wishlistIds]
+  );
+
+  const cartCount = useMemo(
+    () => cart.reduce((acc, item) => acc + item.quantity, 0),
+    [cart]
+  );
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((acc, item) => acc + item.product.price * item.quantity, 0),
+    [cart]
+  );
+
+  const discountAmount = useMemo(() => {
+    if (user.signedIn || promoCode.trim().toUpperCase() === 'NABAT15') {
+      return Math.round(cartSubtotal * 0.15);
+    }
+    return 0;
+  }, [cartSubtotal, promoCode, user.signedIn]);
+
+  const cartTotal = Math.max(0, cartSubtotal - discountAmount);
+  const freeShippingThreshold = 750;
+
+  const signInDemo = useCallback(() => {
+    localStorage.setItem('dofdaa_signed_in_v1', 'true');
+    setUser({
+      signedIn: true,
+      name: 'Eslam Shyba',
+      email: 'eslamshyba220@gmail.com',
+      avatarInitials: 'ES',
+    });
+  }, []);
+
+  const signOutDemo = useCallback(() => {
+    localStorage.setItem('dofdaa_signed_in_v1', 'false');
+    setUser({
+      signedIn: false,
+      name: 'Guest',
+      email: '',
+      avatarInitials: 'G',
+    });
+  }, []);
+
+  const placeOrder = useCallback((receipt: OrderReceipt) => {
+    setOrders((prev) => [receipt, ...prev]);
+    setCart([]);
+    setPromoCode('');
+  }, []);
+
+  // Validate categories imported cleanly
+  void CATEGORIES;
+
+  const value: StoreContextValue = {
+    lang,
+    setLang,
+    toggleLang,
+    t,
+    view,
+    selectedCategoryId,
+    selectedSubCategoryId,
+    selectedConcernId,
+    selectedProductId,
+    searchQuery,
+    setSearchQuery,
+    navigateHome,
+    navigateCategory,
+    navigateProduct,
+    navigateWishlist,
+    navigateSearch,
+    cart,
+    cartCount,
+    cartSubtotal,
+    promoCode,
+    setPromoCode,
+    discountAmount,
+    cartTotal,
+    freeShippingThreshold,
+    addToCart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    wishlistIds,
+    toggleWishlist,
+    isWishlisted,
+    isCartOpen,
+    setIsCartOpen,
+    isQuizOpen,
+    setIsQuizOpen,
+    isAccountOpen,
+    setIsAccountOpen,
+    cartIconRef,
+    mobileCartIconRef,
+    flyingParticles,
+    cartBounceKey,
+    user,
+    signInDemo,
+    signOutDemo,
+    orders,
+    placeOrder,
+    toastMessage,
+    showToast,
+  };
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+};
+
+export const useStore = () => {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used within StoreProvider');
+  return ctx;
+};

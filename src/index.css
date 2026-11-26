@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --brand-primary: #527A6B;
+    --brand-dark: #1F473D;
+    --brand-mint: #EEF4F1;
+    --brand-gold: #E8B86D;
+    --brand-muted: #6B7C76;
+    --font-en: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-ar: 'Tajawal', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-en);
+    color: #1F473D;
+    background-color: #FFFFFF;
+  }
+
+  html[dir="rtl"] {
+    font-family: var(--font-ar);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Shimmer loading animation */
+@keyframes shimmerSlide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    #EEF4F1 0%,
+    #F8FBF9 45%,
+    #E2ECE7 65%,
+    #EEF4F1 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.5s infinite linear;
+}
+
+/* Infinite horizontal brand marquee */
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes marqueeScrollRtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marqueeScroll 32s linear infinite;
+}
+
+html[dir="rtl"] .animate-marquee {
+  animation: marqueeScrollRtl 32s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Hide scrollbars cleanly for horizontal rails & stories */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

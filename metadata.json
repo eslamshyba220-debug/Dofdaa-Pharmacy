@@ -1,0 +1,8 @@
+{
+  "name": "Dofdaa Pharmacy | صيدلية ضفدع",
+  "description": "Premium clinical skincare, wellness supplements, mom & baby care, and pharmacy essentials delivered in 2 hours across Egypt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

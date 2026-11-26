@@ -1,0 +1,17 @@
+{
+  "name": "Dofdaa Pharmacy | صيدلية ضفدع",
+  "short_name": "Dofdaa",
+  "description": "Dofdaa Pharmacy — Health & Beauty",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1F473D",
+  "icons": [
+    {
+      "src": "/dofdaa-navbar-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
