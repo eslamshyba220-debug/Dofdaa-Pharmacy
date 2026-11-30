@@ -25,17 +25,18 @@ View your app in AI Studio: https://ai.studio/apps/c713bb86-5e13-4b56-9f27-231c7
    Supabase publishable/anon key. Never put the Supabase `service_role` key in
    this frontend project.
 2. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor.
-3. In Supabase Authentication > Providers, enable Google and add the Google
-   OAuth client ID and secret there. The Google OAuth callback URI is
-   `https://<project-ref>.supabase.co/auth/v1/callback`.
-4. Add `http://localhost:3000/admin` to Supabase Authentication > URL
-   Configuration > Redirect URLs. Set the production `/admin` URL there too.
-5. Sign in once at `/admin` using the Google account that should administer the
-   dashboard. Then replace `YOUR_GOOGLE_ACCOUNT_EMAIL` in the admin-role SQL at
-   the end of `supabase/schema.sql` with that account email and run the query.
-6. Restart Vite after changing `.env.local`.
+3. If you use Google sign-in for customer accounts, enable the Google provider
+   in Supabase Authentication and configure its OAuth client there. Google
+   sign-in for customers is separate from dashboard access.
+4. Configure `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` as
+   server-side environment variables in Vercel. For local testing, run the app
+   with `vercel dev` and keep these variables in `.env.local`. Never use the
+   `VITE_` prefix for admin credentials; Vite embeds those variables in the
+   public frontend bundle.
+5. Redeploy after changing Vercel environment variables. Admin login uses an
+   HttpOnly, SameSite cookie and does not use Google OAuth.
 
 The schema creates the catalog, orders, reviews, settings, visits, admin-role
 tables, and the public `dofdaa-media` image bucket. The Supabase client in this
-project uses only the public publishable/anon key; row-level security restricts
-dashboard data and media writes to users assigned the `admin` role.
+project uses only the public publishable/anon key. Admin dashboard sign-in is
+handled separately by the server-side Vercel function.

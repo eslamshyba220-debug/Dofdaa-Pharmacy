@@ -73,7 +73,9 @@ const statusLabel: Record<NonNullable<OrderReceipt['status']>, string> = {
 export const AdminDashboard: React.FC = () => {
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
-  const [adminEmail, setAdminEmail] = useState('');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -158,66 +160,24 @@ export const AdminDashboard: React.FC = () => {
   });
 
   useEffect(() => {
-    const supabaseClient = supabase;
-    if (!supabaseClient) {
-      setAuthLoading(false);
-      return;
-    }
-
     let active = true;
-    const verifyAdmin = async (userId: string, email: string) => {
-      const { data, error } = await supabaseClient
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId)
-        .eq('role', 'admin')
-        .maybeSingle();
-      if (!active) return;
-      if (error || !data) {
-        setAuthenticated(false);
-        setAdminEmail(email);
-        setLoginError(
-          error
-            ? 'تعذر التحقق من صلاحية الأدمن. تأكد من إضافة SQL وإعداد الدور.'
-            : 'تم تسجيل الدخول، لكن هذا الحساب ليس لديه صلاحية إدارة.'
-        );
-        setAuthLoading(false);
-        return;
-      }
-      setAdminEmail(email);
-      setAuthenticated(true);
-      setLoginError('');
-      setAuthLoading(false);
-    };
+    fetch('/api/admin', { credentials: 'same-origin' })
+      .then(async (response) => {
+        const result = (await response.json()) as { authenticated?: boolean; error?: string };
+        if (!response.ok) throw new Error(result.error || 'تعذر التحقق من جلسة الدخول.');
+        if (active) setAuthenticated(result.authenticated === true);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLoginError(error instanceof Error ? error.message : 'تعذر الاتصال بخادم تسجيل الدخول.');
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
 
-    supabaseClient.auth.getSession().then(({ data, error }) => {
-      if (!active) return;
-      if (error) {
-        setLoginError('تعذر استعادة جلسة Google. حاول تسجيل الدخول مرة أخرى.');
-        setAuthLoading(false);
-        return;
-      }
-      if (data.session?.user) {
-        void verifyAdmin(data.session.user.id, data.session.user.email || '');
-      } else {
-        setAuthLoading(false);
-      }
-    });
-
-    const { data: authListener } = supabaseClient.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      if (session?.user) {
-        setAuthLoading(true);
-        void verifyAdmin(session.user.id, session.user.email || '');
-      } else {
-        setAuthenticated(false);
-        setAdminEmail('');
-        setAuthLoading(false);
-      }
-    });
     return () => {
       active = false;
-      authListener.subscription.unsubscribe();
     };
   }, []);
 
@@ -251,29 +211,40 @@ export const AdminDashboard: React.FC = () => {
     });
   }, [products, productSearch, productCategoryFilter]);
 
-  const loginWithGoogle = async () => {
-    if (!supabase) {
-      setLoginError('أضف رابط Supabase ومفتاح Publishable/Anon إلى ملف .env.local ثم أعد تشغيل الموقع.');
-      return;
+  const loginWithCredentials = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoginError('');
+    setLoginSubmitting(true);
+    try {
+      const response = await fetch('/api/admin', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+      });
+      const result = (await response.json()) as { authenticated?: boolean; error?: string };
+      if (!response.ok) throw new Error(result.error || 'تعذر تسجيل الدخول.');
+      setAuthenticated(result.authenticated === true);
+      setLoginPassword('');
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'تعذر الاتصال بخادم تسجيل الدخول.');
+    } finally {
+      setLoginSubmitting(false);
     }
-    const redirectTo =
-      (import.meta.env.VITE_GOOGLE_REDIRECT_URL as string | undefined) ||
-      `${window.location.origin}/admin`;
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo },
-    });
-    if (error) setLoginError(`تعذر بدء تسجيل الدخول بجوجل: ${error.message}`);
   };
 
   const logout = async () => {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      setLoginError(`تعذر تسجيل الخروج: ${error.message}`);
-      return;
+    try {
+      const response = await fetch('/api/admin', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'تعذر تسجيل الخروج.');
+      setAuthenticated(false);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'تعذر الاتصال بخادم تسجيل الخروج.');
     }
-    setAuthenticated(false);
   };
 
   const saveOrders = (next: OrderReceipt[]) => {
@@ -675,7 +646,7 @@ export const AdminDashboard: React.FC = () => {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#09120f] px-4" dir="rtl">
         <div className="rounded-2xl bg-white px-8 py-6 text-sm font-bold text-[#17372f]">
-          جارٍ التحقق من جلسة Supabase...
+          جارٍ التحقق من جلسة الدخول...
         </div>
       </main>
     );
@@ -692,14 +663,41 @@ export const AdminDashboard: React.FC = () => {
             تسجيل دخول لوحة التحكم
           </h1>
           <p className="mt-2 text-center text-sm text-slate-500">
-            الدخول باستخدام حساب Google المصرح له في Supabase
+            أدخل بيانات الدخول الخاصة بلوحة التحكم
           </p>
-          {adminEmail && <p className="mt-4 text-center text-xs text-slate-500">الحساب الحالي: {adminEmail}</p>}
           {loginError && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm font-bold leading-relaxed text-red-700">{loginError}</p>}
-          <button type="button" onClick={() => void loginWithGoogle()} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-[#17372f] py-3.5 font-bold text-white">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.64-.06-1.26-.17-1.85H12v3.5h5.25a4.49 4.49 0 0 1-1.95 2.94v2.42h3.16c1.85-1.7 2.89-4.21 2.89-7.01Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.85-.87 6.46-2.54l-3.16-2.42c-.87.59-1.99.94-3.3.94-2.55 0-4.71-1.72-5.48-4.04H3.26v2.5A9.75 9.75 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.69A5.87 5.87 0 0 1 6.21 12c0-.59.11-1.16.31-1.69v-2.5H3.26A9.75 9.75 0 0 0 2.25 12c0 1.57.38 3.06 1.01 4.19l3.26-2.5Z"/><path fill="#EA4335" d="M12 6.27c1.44 0 2.73.49 3.74 1.46l2.81-2.81A9.36 9.36 0 0 0 12 2.25a9.75 9.75 0 0 0-8.74 5.56l3.26 2.5C7.29 7.99 9.45 6.27 12 6.27Z"/></svg>
-            الدخول باستخدام Google
-          </button>
+          <form onSubmit={loginWithCredentials} className="mt-6 space-y-4">
+            <label className="block text-sm font-bold text-slate-700">
+              اسم المستخدم
+              <input
+                autoComplete="username"
+                required
+                value={loginUsername}
+                onChange={(event) => setLoginUsername(event.target.value)}
+                className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-left outline-none focus:border-[#17372f]"
+                dir="ltr"
+              />
+            </label>
+            <label className="block text-sm font-bold text-slate-700">
+              كلمة المرور
+              <input
+                autoComplete="current-password"
+                required
+                type="password"
+                value={loginPassword}
+                onChange={(event) => setLoginPassword(event.target.value)}
+                className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-left outline-none focus:border-[#17372f]"
+                dir="ltr"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={loginSubmitting}
+              className="flex w-full items-center justify-center rounded-xl bg-[#17372f] py-3.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loginSubmitting ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}
+            </button>
+          </form>
         </div>
       </main>
     );
