@@ -29,9 +29,8 @@ import {
   CheckCircle2,
   CircleX,
 } from 'lucide-react';
-import { CATEGORIES } from '../data/categories';
-import { PRODUCTS } from '../data/products';
 import { BrandItem, Category, HeroSlide, OrderReceipt, Product, ProductReview } from '../types/pharmacy';
+import { mutateCatalog, readAdminCatalog, refreshPublicCatalog } from '../lib/catalog';
 import { supabase } from '../lib/supabase';
 
 type Tab =
@@ -80,20 +79,16 @@ export const AdminDashboard: React.FC = () => {
   const [tab, setTab] = useState<Tab>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [orders, setOrders] = useState<OrderReceipt[]>(readOrders);
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(PRODUCT_KEY) || 'null') || PRODUCTS;
-    } catch {
-      return PRODUCTS;
-    }
-  });
-  const [categories, setCategories] = useState<Category[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(CATEGORY_KEY) || 'null') || CATEGORIES;
-    } catch {
-      return CATEGORIES;
-    }
-  });
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogNotice, setCatalogNotice] = useState('');
+  const [hasLocalCatalog, setHasLocalCatalog] = useState(() =>
+    localStorage.getItem('dofdaa_catalog_imported_v1') !== 'true' &&
+    [PRODUCT_KEY, CATEGORY_KEY].some((key) => localStorage.getItem(key))
+  );
   const [delivery, setDelivery] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(DELIVERY_KEY) || 'null') || {
@@ -261,6 +256,69 @@ export const AdminDashboard: React.FC = () => {
     saveOrders(orders.filter((order) => order.orderNumber !== orderNumber));
   };
 
+  const loadCatalog = async () => {
+    const catalog = await readAdminCatalog();
+    setProducts(catalog.products);
+    setCategories(catalog.categories);
+    setCatalogReady(true);
+    return catalog;
+  };
+
+  const catalogAction = async (action: () => Promise<void>, refresh = true) => {
+    if (catalogBusy) return;
+    setCatalogBusy(true);
+    setCatalogError('');
+    setCatalogNotice('');
+    try {
+      await action();
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : 'تعذر حفظ الكتالوج.');
+    } finally {
+      if (refresh) {
+        try {
+          await loadCatalog();
+        } catch (error) {
+          setCatalogReady(false);
+          setCatalogError((previous) => previous || (error instanceof Error ? error.message : 'تعذر تحديث الكتالوج.'));
+        }
+        void refreshPublicCatalog().catch(() => {});
+      }
+      setCatalogBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authenticated) {
+      setCatalogReady(false);
+      return;
+    }
+    void catalogAction(async () => { await loadCatalog(); }, false);
+  }, [authenticated]);
+
+  const importLocalCatalog = () => {
+    if (!window.confirm('استيراد المنتجات والأقسام المحفوظة في هذا المتصفح إلى Supabase؟')) return;
+    void catalogAction(async () => {
+      const localCategories = JSON.parse(localStorage.getItem(CATEGORY_KEY) || '[]') as Category[];
+      const localProducts = JSON.parse(localStorage.getItem(PRODUCT_KEY) || '[]') as Product[];
+      if (!Array.isArray(localCategories) || !Array.isArray(localProducts)) {
+        throw new Error('صيغة بيانات الكتالوج المحفوظة في المتصفح غير صالحة.');
+      }
+      const { categories: remoteCategories } = await loadCatalog();
+      const categoryIds = new Set(remoteCategories.map(({ id }) => id));
+      for (const item of localCategories) {
+        await mutateCatalog({ table: 'categories', item, importing: true });
+        categoryIds.add(item.id);
+      }
+      for (const product of localProducts) {
+        const item = categoryIds.has(product.categoryId) ? product : { ...product, categoryId: '' };
+        await mutateCatalog({ table: 'products', item, importing: true });
+      }
+      localStorage.setItem('dofdaa_catalog_imported_v1', 'true');
+      setHasLocalCatalog(false);
+      setCatalogNotice('تم استيراد الكتالوج المحلي إلى Supabase.');
+    });
+  };
+
   const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -268,48 +326,53 @@ export const AdminDashboard: React.FC = () => {
     const nameEn = String(form.get('nameEn') || '').trim();
     const nameAr = String(form.get('nameAr') || '').trim();
     if (!nameEn || !nameAr) return;
-    const base = editingProduct;
-    const brandId = String(form.get('brandId') || '');
-    const selectedBrand = brands.find((brand) => brand.id === brandId);
-    const imageFile = form.get('productImageFile') as File | null;
-    const image =
-      imageFile && imageFile.size > 0
-        ? await readImageAsDataUrl(imageFile)
-        : String(form.get('image') || base?.image || '/dofdaa-navbar-logo.png');
-    const product: Product = {
-      id: base?.id || `product-${Date.now()}`,
-      brandId: brandId || undefined,
-      categoryId: String(form.get('categoryId') || categories[0]?.id || ''),
-      subCategoryId: base?.subCategoryId || 'general',
-      brand: selectedBrand?.name || String(form.get('brand') || '').trim(),
-      name: { en: nameEn, ar: nameAr },
-      shortNote: { en: String(form.get('shortNoteEn') || ''), ar: String(form.get('shortNoteAr') || '') },
-      price: Number(form.get('price') || 0),
-      oldPrice: form.get('oldPrice') ? Number(form.get('oldPrice')) : undefined,
-      rating: base?.rating || 0,
-      reviewCount: base?.reviewCount || 0,
-      inStock: form.get('inStock') === 'on',
-      isNew: true,
-      size: String(form.get('size') || ''),
-      image,
-      gallery: base?.gallery || [image],
-      concerns: base?.concerns || [],
-      suitableFor: base?.suitableFor || [],
-      description: { en: String(form.get('descriptionEn') || ''), ar: String(form.get('descriptionAr') || '') },
-      howToUse: base?.howToUse || { en: '', ar: '' },
-      ingredients: base?.ingredients || { en: '', ar: '' },
-    };
-    const next = base ? products.map((item) => (item.id === base.id ? product : item)) : [product, ...products];
-    setProducts(next);
-    localStorage.setItem(PRODUCT_KEY, JSON.stringify(next));
-    setEditingProduct(null);
+    await catalogAction(async () => {
+      const base = editingProduct;
+      const brandId = String(form.get('brandId') || '');
+      const selectedBrand = brands.find((brand) => brand.id === brandId);
+      const imageFile = form.get('productImageFile') as File | null;
+      const image =
+        imageFile && imageFile.size > 0
+          ? await readImageAsDataUrl(imageFile)
+          : String(form.get('image') || base?.image || '/dofdaa-navbar-logo.png');
+      const product: Product = {
+        id: base?.id || `product-${crypto.randomUUID()}`,
+        brandId: brandId || base?.brandId,
+        categoryId: String(form.get('categoryId') || ''),
+        subCategoryId: base?.subCategoryId || 'general',
+        brand: selectedBrand?.name || base?.brand || '',
+        name: { en: nameEn, ar: nameAr },
+        shortNote: { en: String(form.get('shortNoteEn') || ''), ar: String(form.get('shortNoteAr') || '') },
+        price: Number(form.get('price') || 0),
+        oldPrice: form.get('oldPrice') ? Number(form.get('oldPrice')) : undefined,
+        rating: base?.rating || 0,
+        reviewCount: base?.reviewCount || 0,
+        inStock: form.get('inStock') === 'on',
+        isNew: base ? base.isNew : true,
+        isBestSeller: base?.isBestSeller,
+        isFlashDeal: base?.isFlashDeal,
+        variants: base?.variants,
+        size: String(form.get('size') || ''),
+        image,
+        gallery: image === base?.image ? base.gallery : [image, ...(base?.gallery ?? []).filter((url) => url !== base?.image)],
+        concerns: base?.concerns || [],
+        suitableFor: base?.suitableFor || [],
+        description: { en: String(form.get('descriptionEn') || ''), ar: String(form.get('descriptionAr') || '') },
+        howToUse: base?.howToUse || { en: '', ar: '' },
+        ingredients: base?.ingredients || { en: '', ar: '' },
+      };
+      await mutateCatalog({ table: 'products', item: product });
+      formElement.reset();
+      setEditingProduct(null);
+    });
   };
 
   const deleteProduct = (id: string) => {
     if (!window.confirm('هل تريد حذف هذا الصنف؟')) return;
-    const next = products.filter((product) => product.id !== id);
-    setProducts(next);
-    localStorage.setItem(PRODUCT_KEY, JSON.stringify(next));
+    void catalogAction(async () => {
+      await mutateCatalog({ table: 'products', deleteId: id });
+      setEditingProduct((current) => current?.id === id ? null : current);
+    });
   };
 
   const addCategory = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -319,32 +382,30 @@ export const AdminDashboard: React.FC = () => {
     const nameEn = String(form.get('categoryNameEn') || '').trim();
     const nameAr = String(form.get('categoryNameAr') || '').trim();
     if (!nameEn || !nameAr) return;
-    const categoryFile = form.get('categoryFile') as File | null;
-    const coverImage =
-      categoryFile && categoryFile.size > 0
-        ? await readImageAsDataUrl(categoryFile)
-        : String(form.get('categoryImage') || '/dofdaa-navbar-logo.png');
-    const category: Category = {
-      id: `category-${Date.now()}`,
-      name: { en: nameEn, ar: nameAr },
-      description: { en: '', ar: '' },
-      coverImage,
-      iconName: 'Sparkles',
-      tintColor: '#527A6B',
-      accentBg: '#EEF4F1',
-      subCategories: [],
-    };
-    const next = [...categories, category];
-    setCategories(next);
-    localStorage.setItem(CATEGORY_KEY, JSON.stringify(next));
-    event.currentTarget.reset();
+    await catalogAction(async () => {
+      const categoryFile = form.get('categoryFile') as File | null;
+      const coverImage =
+        categoryFile && categoryFile.size > 0
+          ? await readImageAsDataUrl(categoryFile)
+          : String(form.get('categoryImage') || '/dofdaa-navbar-logo.png');
+      const category: Category = {
+        id: `category-${crypto.randomUUID()}`,
+        name: { en: nameEn, ar: nameAr },
+        description: { en: '', ar: '' },
+        coverImage,
+        iconName: 'Sparkles',
+        tintColor: '#527A6B',
+        accentBg: '#EEF4F1',
+        subCategories: [],
+      };
+      await mutateCatalog({ table: 'categories', item: category });
+      formElement.reset();
+    });
   };
 
   const deleteCategory = (id: string) => {
     if (!window.confirm('هل تريد حذف هذا القسم؟')) return;
-    const next = categories.filter((category) => category.id !== id);
-    setCategories(next);
-    localStorage.setItem(CATEGORY_KEY, JSON.stringify(next));
+    void catalogAction(() => mutateCatalog({ table: 'categories', deleteId: id }));
   };
 
   const saveDelivery = (event: React.FormEvent<HTMLFormElement>) => {
@@ -994,6 +1055,23 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
+          {(tab === 'products' || tab === 'categories') && (
+            <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+              {catalogBusy && <p role="status">جارٍ تحديث الكتالوج…</p>}
+              {catalogError && <p role="alert" className="text-red-700">{catalogError}</p>}
+              {catalogNotice && <p role="status" className="text-emerald-700">{catalogNotice}</p>}
+              {catalogError && !catalogReady && (
+                <button type="button" disabled={catalogBusy} className="rounded-lg border px-3 py-2"
+                  onClick={() => void catalogAction(async () => { await loadCatalog(); }, false)}>إعادة المحاولة</button>
+              )}
+              {hasLocalCatalog && (
+                <button type="button" disabled={catalogBusy || !catalogReady}
+                  className="rounded-lg bg-[#17372f] px-3 py-2 text-white disabled:opacity-50"
+                  onClick={importLocalCatalog}>استيراد المنتجات والأقسام من هذا المتصفح</button>
+              )}
+            </div>
+          )}
+
           {tab === 'products' && (
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
               <section className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
@@ -1007,21 +1085,22 @@ export const AdminDashboard: React.FC = () => {
                     <div className="relative"><Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="بحث عن منتج" className="w-full rounded-xl border border-slate-200 py-2.5 pr-9 pl-3 text-sm sm:w-64" /></div>
                   </div>
                 </div>
-                {filteredProducts.length === 0 ? <p className="p-12 text-center text-sm text-slate-400">لا توجد منتجات</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead className="bg-slate-50 text-slate-500"><tr><th className="px-5 py-3">المنتج</th><th className="px-5 py-3">العلامة</th><th className="px-5 py-3">السعر</th><th className="px-5 py-3">الحالة</th><th className="px-5 py-3">إجراءات</th></tr></thead><tbody>{filteredProducts.map((product) => <tr key={product.id} className="border-t"><td className="px-5 py-3"><div className="flex items-center gap-3"><img src={product.image} alt="" className="h-12 w-12 rounded-xl border object-cover" /><div><p className="font-bold">{product.name.ar || product.name.en}</p><p className="text-xs text-slate-400">{product.size}</p></div></div></td><td className="px-5 py-3">{product.brand || '-'}</td><td className="px-5 py-3 font-black">{product.price} ج.م</td><td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${product.inStock ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>{product.inStock ? 'متوفر' : 'غير متوفر'}</span></td><td className="px-5 py-3"><div className="flex gap-2"><button onClick={() => setEditingProduct(product)} className="rounded-lg border px-3 py-2 text-xs font-bold hover:bg-slate-50">تعديل</button><button onClick={() => deleteProduct(product.id)} className="rounded-lg border p-2 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button></div></td></tr>)}</tbody></table></div>}
+                {filteredProducts.length === 0 ? <p className="p-12 text-center text-sm text-slate-400">لا توجد منتجات</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead className="bg-slate-50 text-slate-500"><tr><th className="px-5 py-3">المنتج</th><th className="px-5 py-3">العلامة</th><th className="px-5 py-3">السعر</th><th className="px-5 py-3">الحالة</th><th className="px-5 py-3">إجراءات</th></tr></thead><tbody>{filteredProducts.map((product) => <tr key={product.id} className="border-t"><td className="px-5 py-3"><div className="flex items-center gap-3"><img src={product.image} alt="" className="h-12 w-12 rounded-xl border object-cover" /><div><p className="font-bold">{product.name.ar || product.name.en}</p><p className="text-xs text-slate-400">{product.size}</p></div></div></td><td className="px-5 py-3">{product.brand || '-'}</td><td className="px-5 py-3 font-black">{product.price} ج.م</td><td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${product.inStock ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>{product.inStock ? 'متوفر' : 'غير متوفر'}</span></td><td className="px-5 py-3"><div className="flex gap-2"><button onClick={() => setEditingProduct(product)} className="rounded-lg border px-3 py-2 text-xs font-bold hover:bg-slate-50">تعديل</button><button disabled={catalogBusy || !catalogReady} onClick={() => deleteProduct(product.id)} className="rounded-lg border p-2 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button></div></td></tr>)}</tbody></table></div>}
               </section>
               <section className="h-fit rounded-2xl border border-slate-200/70 bg-white p-5">
                 <div className="mb-5 flex items-center justify-between"><h2 className="font-black">{editingProduct ? 'تعديل المنتج' : 'إضافة منتج'}</h2>{editingProduct && <button onClick={() => setEditingProduct(null)} className="text-slate-400"><X className="h-5 w-5" /></button>}</div>
-                <form onSubmit={saveProduct} className="space-y-3">
+                <form key={editingProduct?.id ?? "new"} onSubmit={saveProduct}>
+                  <fieldset disabled={catalogBusy || !catalogReady} className="space-y-3 disabled:opacity-60">
                   <input name="nameAr" defaultValue={editingProduct?.name.ar || ''} placeholder="اسم المنتج بالعربية" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                   <input name="nameEn" defaultValue={editingProduct?.name.en || ''} placeholder="Product name in English" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                   <div className="grid grid-cols-2 gap-3">
-                    <select name="brandId" defaultValue={editingProduct?.brandId || ''} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
+                    <select name="brandId" defaultValue={editingProduct?.brandId || brands.find((brand) => brand.name === editingProduct?.brand)?.id || ''} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
                       <option value="">بدون علامة تجارية</option>
                       {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
                     </select>
                     <input name="size" defaultValue={editingProduct?.size || ''} placeholder="الحجم / العبوة" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                   </div>
-                  <select name="categoryId" defaultValue={editingProduct?.categoryId || categories[0]?.id} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"><option value="">اختر القسم</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name.ar || category.name.en}</option>)}</select>
+                  <select name="categoryId" defaultValue={editingProduct?.categoryId ?? categories[0]?.id} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"><option value="">اختر القسم</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name.ar || category.name.en}</option>)}</select>
                   <div className="grid grid-cols-2 gap-3"><input name="price" type="number" min="0" defaultValue={editingProduct?.price || ''} placeholder="السعر" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /><input name="oldPrice" type="number" min="0" defaultValue={editingProduct?.oldPrice || ''} placeholder="السعر القديم" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /></div>
                   <div>
                     <label className="mb-1.5 block text-xs font-bold">صورة المنتج المضغوطة</label>
@@ -1034,6 +1113,7 @@ export const AdminDashboard: React.FC = () => {
                   <input name="shortNoteEn" defaultValue={editingProduct?.shortNote.en || ''} placeholder="Short note" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                   <label className="flex items-center gap-2 text-sm font-bold"><input name="inStock" type="checkbox" defaultChecked={editingProduct ? editingProduct.inStock : true} />متوفر في المخزون</label>
                   <button className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17372f] py-3 text-sm font-bold text-white"><Plus className="h-4 w-4" />{editingProduct ? 'حفظ التعديل' : 'إضافة المنتج'}</button>
+                  </fieldset>
                 </form>
               </section>
             </div>
@@ -1055,12 +1135,12 @@ export const AdminDashboard: React.FC = () => {
                     .map((category) => (
                       <article key={category.id} className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
                         <img src={category.coverImage} alt="" className="h-36 w-full object-cover" />
-                        <div className="p-4"><h3 className="font-black">{category.name.ar || category.name.en}</h3><p className="mt-1 text-xs text-slate-400">{category.name.en}</p><button onClick={() => deleteCategory(category.id)} className="mt-4 flex items-center gap-2 text-xs font-bold text-red-500"><Trash2 className="h-4 w-4" />حذف القسم</button></div>
+                        <div className="p-4"><h3 className="font-black">{category.name.ar || category.name.en}</h3><p className="mt-1 text-xs text-slate-400">{category.name.en}</p><button disabled={catalogBusy || !catalogReady} onClick={() => deleteCategory(category.id)} className="mt-4 flex items-center gap-2 text-xs font-bold text-red-500"><Trash2 className="h-4 w-4" />حذف القسم</button></div>
                       </article>
                     ))}
                 </div>
               </section>
-              <section className="h-fit rounded-2xl border border-slate-200/70 bg-white p-5"><h2 className="mb-5 font-black">إضافة قسم جديد</h2><form onSubmit={addCategory} className="space-y-3"><input name="categoryNameAr" placeholder="اسم القسم بالعربية" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /><input name="categoryNameEn" placeholder="Category name" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /><div><label className="mb-1.5 block text-xs font-bold">صورة القسم المضغوطة</label><input name="categoryFile" type="file" accept="image/*" className="w-full text-xs" /><input name="categoryImage" placeholder="أو رابط صورة القسم" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /></div><button className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17372f] py-3 text-sm font-bold text-white"><Plus className="h-4 w-4" />إضافة القسم</button></form></section>
+              <section className="h-fit rounded-2xl border border-slate-200/70 bg-white p-5"><h2 className="mb-5 font-black">إضافة قسم جديد</h2><form onSubmit={addCategory}><fieldset disabled={catalogBusy || !catalogReady} className="space-y-3 disabled:opacity-60"><input name="categoryNameAr" placeholder="اسم القسم بالعربية" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /><input name="categoryNameEn" placeholder="Category name" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /><div><label className="mb-1.5 block text-xs font-bold">صورة القسم المضغوطة</label><input name="categoryFile" type="file" accept="image/*" className="w-full text-xs" /><input name="categoryImage" placeholder="أو رابط صورة القسم" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" /></div><button className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17372f] py-3 text-sm font-bold text-white"><Plus className="h-4 w-4" />إضافة القسم</button></fieldset></form></section>
             </div>
           )}
 

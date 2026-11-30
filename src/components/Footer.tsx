@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { motion } from 'motion/react';
 import {
   Heart,
@@ -10,10 +11,10 @@ import {
   ShoppingBag,
   Sparkles,
 } from 'lucide-react';
-import { CATEGORIES } from '../data/categories';
 import { useStore } from '../context/StoreContext';
 
 export const Footer: React.FC = () => {
+  const { categories } = useCatalog();
   const { lang, t, navigateHome, navigateCategory, setIsQuizOpen, showToast } =
     useStore();
   const [email, setEmail] = useState('');
@@ -80,7 +81,7 @@ export const Footer: React.FC = () => {
               {lang === 'ar' ? 'أقسام الصيدلية' : 'Departments'}
             </h3>
             <ul className="mt-4 grid grid-cols-2 gap-2.5 text-xs text-[#EEF4F1]/80 sm:grid-cols-1">
-              {CATEGORIES.slice(0, 7).map((cat) => (
+              {categories.slice(0, 7).map((cat) => (
                 <li key={cat.id}>
                   <button
                     type="button"

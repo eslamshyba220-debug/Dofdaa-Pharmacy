@@ -1,11 +1,12 @@
 import React from 'react';
+import { useCatalog } from '../lib/catalog';
 import { motion } from 'motion/react';
 import { ArrowUpRight } from 'lucide-react';
-import { CATEGORIES } from '../data/categories';
 import { useStore } from '../context/StoreContext';
 import { RevealSection, ShimmerImage } from './MotionPrimitives';
 
 export const CategoryBentoGrid: React.FC = () => {
+  const { categories } = useCatalog();
   const { lang, t, navigateCategory } = useStore();
 
   // Pick 8 hero-showcase categories for balanced asymmetric bento + link to view all 11
@@ -21,8 +22,8 @@ export const CategoryBentoGrid: React.FC = () => {
   ];
 
   const featuredCats = bentoOrder
-    .map((id) => CATEGORIES.find((c) => c.id === id))
-    .filter(Boolean) as typeof CATEGORIES;
+    .map((id) => categories.find((c) => c.id === id))
+    .filter(Boolean) as typeof categories;
 
   const getSpanClasses = (id: string) => {
     switch (id) {
@@ -105,7 +106,7 @@ export const CategoryBentoGrid: React.FC = () => {
 
       {/* Remaining 3 boutique categories inline strip */}
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {CATEGORIES.filter((c) =>
+        {categories.filter((c) =>
           ['personal-care', 'mens-care', 'makeup-beauty'].includes(c.id)
         ).map((cat) => (
           <button

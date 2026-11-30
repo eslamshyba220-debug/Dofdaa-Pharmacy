@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, Heart, LogOut, Package, Sparkles, User, X } from 'lucide-react';
-import { PRODUCTS } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { AnimatedFrogMascot, EmptyIllustration } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
 
 export const QuizModal: React.FC = () => {
+  const { products } = useCatalog();
   const { lang, isQuizOpen, setIsQuizOpen } = useStore();
   const [step, setStep] = useState(0);
   const [goal, setGoal] = useState<'skin' | 'hair' | 'vitamins' | 'baby'>('skin');
@@ -20,12 +21,12 @@ export const QuizModal: React.FC = () => {
       vitamins: 'vitamins-supplements',
       baby: 'mom-baby',
     };
-    return PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       if (p.categoryId !== catMap[goal]) return false;
       if (budget === 'under600' && p.price > 650) return false;
       return true;
     }).slice(0, 4);
-  }, [goal, budget]);
+  }, [goal, budget, products]);
 
   const resetAndClose = () => {
     setIsQuizOpen(false);
@@ -389,10 +390,11 @@ export const AccountModal: React.FC = () => {
 };
 
 export const WishlistView: React.FC = () => {
+  const { products } = useCatalog();
   const { lang, wishlistIds, navigateHome, navigateCategory } = useStore();
   const savedProducts = useMemo(
-    () => PRODUCTS.filter((p) => wishlistIds.includes(p.id)),
-    [wishlistIds]
+    () => products.filter((p) => wishlistIds.includes(p.id)),
+    [wishlistIds, products]
   );
 
   return (
@@ -438,12 +440,13 @@ export const WishlistView: React.FC = () => {
 };
 
 export const SearchResultsView: React.FC = () => {
+  const { products } = useCatalog();
   const { lang, searchQuery, navigateHome } = useStore();
 
   const matches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return PRODUCTS.slice(0, 12);
-    return PRODUCTS.filter(
+    if (!q) return products.slice(0, 12);
+    return products.filter(
       (p) =>
         p.name.en.toLowerCase().includes(q) ||
         p.name.ar.toLowerCase().includes(q) ||
@@ -451,7 +454,7 @@ export const SearchResultsView: React.FC = () => {
         p.shortNote.en.toLowerCase().includes(q) ||
         p.shortNote.ar.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, products]);
 
   return (
     <div className="mx-auto min-h-[70vh] max-w-[1320px] px-4 py-10 sm:px-6">

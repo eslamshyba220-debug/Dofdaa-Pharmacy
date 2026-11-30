@@ -7,8 +7,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { CATEGORIES } from '../data/categories';
-import { PRODUCTS } from '../data/products';
 import {
   AppView,
   CartItem,
@@ -17,6 +15,7 @@ import {
   OrderReceipt,
   Product,
 } from '../types/pharmacy';
+import { useCatalog } from '../lib/catalog';
 import { supabase } from '../lib/supabase';
 
 export interface FlyingParticle {
@@ -107,6 +106,7 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { products } = useCatalog();
   const [lang, setLangState] = useState<Language>('en');
   const [view, setView] = useState<AppView>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
@@ -377,7 +377,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (productId: string) => {
       setWishlistIds((prev) => {
         const exists = prev.includes(productId);
-        const prod = PRODUCTS.find((p) => p.id === productId);
+        const prod = products.find((p) => p.id === productId);
         if (prod) {
           showToast(
             exists
@@ -392,7 +392,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
       });
     },
-    [lang, showToast]
+    [lang, showToast, products]
   );
 
   const isWishlisted = useCallback(
@@ -489,9 +489,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCart([]);
     setPromoCode('');
   }, []);
-
-  // Validate categories imported cleanly
-  void CATEGORIES;
 
   const value: StoreContextValue = {
     lang,

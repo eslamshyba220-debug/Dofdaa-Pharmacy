@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
-import { PRODUCTS } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { Product } from '../types/pharmacy';
 import { RevealSection } from './MotionPrimitives';
@@ -117,19 +117,20 @@ const ProductRailRow: React.FC<RailProps> = ({
 };
 
 export const ProductRails: React.FC = () => {
+  const { products } = useCatalog();
   const { navigateCategory } = useStore();
 
   const bestSellers = useMemo(
-    () => PRODUCTS.filter((p) => p.isBestSeller).slice(0, 10),
-    []
+    () => products.filter((p) => p.isBestSeller).slice(0, 10),
+    [products]
   );
   const newArrivals = useMemo(
-    () => PRODUCTS.filter((p) => p.isNew || p.id.endsWith('-3')).slice(0, 10),
-    []
+    () => products.filter((p) => p.isNew || p.id.endsWith('-3')).slice(0, 10),
+    [products]
   );
   const flashDeals = useMemo(
-    () => PRODUCTS.filter((p) => p.isFlashDeal || Boolean(p.oldPrice)).slice(0, 10),
-    []
+    () => products.filter((p) => p.isFlashDeal || Boolean(p.oldPrice)).slice(0, 10),
+    [products]
   );
 
   return (

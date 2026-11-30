@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
-import { PRODUCTS } from '../data/products';
 import { HEALTH_CONCERNS } from '../data/storeContent';
 import { useStore } from '../context/StoreContext';
 import { RevealSection } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
 
 export const ConcernsAndBrands: React.FC = () => {
+  const { products } = useCatalog();
   const { lang, t, navigateCategory, navigateSearch } = useStore();
   const [selectedConcern, setSelectedConcern] = useState<string>(HEALTH_CONCERNS[0]?.id || '');
   const [brands] = useState(() => {
@@ -20,8 +21,8 @@ export const ConcernsAndBrands: React.FC = () => {
 
   const matchingProducts = useMemo(
     () =>
-      PRODUCTS.filter((p) => p.concerns.includes(selectedConcern)).slice(0, 4),
-    [selectedConcern]
+      products.filter((p) => p.concerns.includes(selectedConcern)).slice(0, 4),
+    [selectedConcern, products]
   );
 
   const activeConcernObj = HEALTH_CONCERNS.find((c) => c.id === selectedConcern);

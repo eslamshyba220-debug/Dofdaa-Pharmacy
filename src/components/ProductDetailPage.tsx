@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { motion } from 'motion/react';
 import {
   CheckCircle2,
@@ -12,14 +13,13 @@ import {
   Truck,
   ZoomIn,
 } from 'lucide-react';
-import { CATEGORIES } from '../data/categories';
-import { PRODUCTS } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
 import { ProductReview } from '../types/pharmacy';
 
 export const ProductDetailPage: React.FC = () => {
+  const { categories, products } = useCatalog();
   const {
     lang,
     t,
@@ -32,23 +32,23 @@ export const ProductDetailPage: React.FC = () => {
   } = useStore();
 
   const product = useMemo(
-    () => PRODUCTS.find((p) => p.id === selectedProductId) || PRODUCTS[0],
-    [selectedProductId]
+    () => products.find((p) => p.id === selectedProductId) || products[0],
+    [selectedProductId, products]
   );
 
   const category = useMemo(
-    () => product ? CATEGORIES.find((c) => c.id === product.categoryId) : undefined,
-    [product]
+    () => product ? categories.find((c) => c.id === product.categoryId) : undefined,
+    [product, categories]
   );
 
   const relatedProducts = useMemo(
     () =>
       product
-        ? PRODUCTS.filter(
+        ? products.filter(
             (p) => p.categoryId === product.categoryId && p.id !== product.id
           ).slice(0, 4)
         : [],
-    [product]
+    [product, products]
   );
 
   const [activeImageIdx, setActiveImageIdx] = useState(0);

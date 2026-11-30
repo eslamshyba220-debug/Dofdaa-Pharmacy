@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
+import { handleCatalog } from '../supabase/catalog-data.ts';
 
 export type AdminApiRequest = {
   method?: string;
@@ -70,9 +71,14 @@ const setSessionCookie = (response: AdminApiResponse, value: string) => {
   );
 };
 
-export default function handler(request: AdminApiRequest, response: AdminApiResponse) {
+export default async function handler(request: AdminApiRequest, response: AdminApiResponse) {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+  const catalogMode = request.headers['x-dofdaa-catalog'];
+  if (request.method === 'GET' && catalogMode === 'public') {
+    return handleCatalog(request, response, true);
+  }
 
   const username = process.env.ADMIN_USERNAME;
   const password = process.env.ADMIN_PASSWORD;
@@ -80,6 +86,16 @@ export default function handler(request: AdminApiRequest, response: AdminApiResp
 
   if (!username || !password || !sessionSecret) {
     return response.status(503).json({ error: 'بيانات دخول لوحة التحكم غير مضبوطة على الخادم.' });
+  }
+
+  if (request.method === 'PUT' || (request.method === 'GET' && catalogMode === 'admin')) {
+    if (!validSession(readCookie(request.headers.cookie), sessionSecret)) {
+      return response.status(401).json({ error: 'سجّل الدخول إلى لوحة التحكم مرة أخرى.' });
+    }
+    if (request.method === 'PUT' && !/^application\/json(?:;|$)/i.test(String(request.headers['content-type']))) {
+      return response.status(415).json({ error: 'صيغة الطلب غير مدعومة.' });
+    }
+    return handleCatalog(request, response, false);
   }
 
   if (request.method === 'GET') {
@@ -116,6 +132,6 @@ export default function handler(request: AdminApiRequest, response: AdminApiResp
     return response.status(200).json({ authenticated: false });
   }
 
-  response.setHeader('Allow', 'GET, POST, DELETE');
+  response.setHeader('Allow', 'GET, POST, PUT, DELETE');
   return response.status(405).json({ error: 'الطريقة غير مدعومة.' });
 }

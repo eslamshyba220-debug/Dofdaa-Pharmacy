@@ -4,8 +4,6 @@ export const cleanupDraftStoreOnce = () => {
   if (localStorage.getItem(flag) === 'true') return;
 
   [
-    'dofdaa_products_v1',
-    'dofdaa_categories_v1',
     'dofdaa_brands_v1',
     'dofdaa_hero_slides_v1',
     'dofdaa_orders_v1',

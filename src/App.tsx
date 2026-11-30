@@ -256,8 +256,6 @@ export default function App() {
           // Ignore malformed local data.
         }
       };
-      cleanupKey('dofdaa_products_v1');
-      cleanupKey('dofdaa_categories_v1');
       cleanupKey('dofdaa_orders_v1');
       cleanupKey('dofdaa_brands_v1');
       cleanupKey('dofdaa_hero_slides_v1');

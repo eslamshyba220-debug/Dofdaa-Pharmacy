@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
@@ -11,13 +12,12 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { CATEGORIES } from '../data/categories';
-import { PRODUCTS } from '../data/products';
 import { ANNOUNCEMENTS } from '../data/storeContent';
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 
 export const Header: React.FC = () => {
+  const { categories, products } = useCatalog();
   const {
     lang,
     toggleLang,
@@ -41,7 +41,7 @@ export const Header: React.FC = () => {
   const [announcementIdx, setAnnouncementIdx] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
-  const [hoveredCatId, setHoveredCatId] = useState<string>(CATEGORIES[0]?.id || '');
+  const [hoveredCatId, setHoveredCatId] = useState<string>(categories[0]?.id || '');
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
@@ -90,18 +90,18 @@ export const Header: React.FC = () => {
   const liveSearchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return PRODUCTS.filter(
+    return products.filter(
       (p) =>
         p.name.en.toLowerCase().includes(q) ||
         p.name.ar.toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q) ||
         p.shortNote.en.toLowerCase().includes(q)
     ).slice(0, 6);
-  }, [searchQuery]);
+  }, [searchQuery, products]);
 
   const activeMegaCategory = useMemo(
-    () => CATEGORIES.find((c) => c.id === hoveredCatId) || CATEGORIES[0] || null,
-    [hoveredCatId]
+    () => categories.find((c) => c.id === hoveredCatId) || categories[0] || null,
+    [hoveredCatId, categories]
   );
 
   const openMegaMenu = () => {
@@ -408,7 +408,7 @@ export const Header: React.FC = () => {
               <div className="mx-auto grid max-w-[1320px] grid-cols-12 gap-6 px-6 py-6">
                 {/* Left Column: All 11 Main Categories */}
                 <div className="col-span-4 grid grid-cols-1 gap-1 border-e border-[#EEF4F1] pe-4">
-                  {CATEGORIES.map((cat) => {
+                  {categories.map((cat) => {
                     const active = cat.id === activeMegaCategory.id;
                     return (
                       <button

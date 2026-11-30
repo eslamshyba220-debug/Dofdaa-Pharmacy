@@ -21,7 +21,7 @@ export default defineConfig(({mode}) => {
       {
         name: 'dofdaa-admin-api-dev',
         configureServer(server) {
-          for (const key of ['ADMIN_USERNAME', 'ADMIN_PASSWORD', 'ADMIN_SESSION_SECRET']) {
+          for (const key of ['ADMIN_USERNAME', 'ADMIN_PASSWORD', 'ADMIN_SESSION_SECRET', 'VITE_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) {
             if (env[key]) process.env[key] = env[key];
           }
 
@@ -43,21 +43,22 @@ export default defineConfig(({mode}) => {
                   response.end(JSON.stringify(payload));
                 },
               };
-              adminHandler(apiRequest, apiResponse);
+              void adminHandler(apiRequest, apiResponse).catch(next);
             };
 
-            if (method !== 'POST') {
+            if (method !== 'POST' && method !== 'PUT') {
               invoke();
               return;
             }
 
+            const bodyLimit = method === 'PUT' ? 4 * 1024 * 1024 : 4096;
             const chunks: Buffer[] = [];
             let size = 0;
             let tooLarge = false;
             request.on('data', (chunk: Buffer | string) => {
               const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
               size += buffer.length;
-              if (size > 4096) {
+              if (size > bodyLimit) {
                 tooLarge = true;
                 return;
               }

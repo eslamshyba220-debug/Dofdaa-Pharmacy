@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useCatalog } from '../lib/catalog';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronRight, SlidersHorizontal, X } from 'lucide-react';
-import { CATEGORIES } from '../data/categories';
-import { PRODUCTS } from '../data/products';
 import { HEALTH_CONCERNS } from '../data/storeContent';
 import { useStore } from '../context/StoreContext';
 import { EmptyIllustration, ShimmerImage } from './MotionPrimitives';
@@ -11,6 +10,7 @@ import { ProductCard } from './ProductCard';
 type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rating';
 
 export const CategoryPage: React.FC = () => {
+  const { categories, products } = useCatalog();
   const {
     lang,
     t,
@@ -33,15 +33,15 @@ export const CategoryPage: React.FC = () => {
     setMaxPrice(3500);
     setInStockOnly(false);
     setVisibleCount(12);
-  }, [selectedCategoryId, selectedSubCategoryId, selectedConcernId]);
+  }, [selectedCategoryId, selectedSubCategoryId, selectedConcernId, products]);
 
   const activeCategory = useMemo(
-    () => CATEGORIES.find((c) => c.id === selectedCategoryId) || null,
-    [selectedCategoryId]
+    () => categories.find((c) => c.id === selectedCategoryId) || null,
+    [selectedCategoryId, categories]
   );
 
   const categoryProductsPool = useMemo(() => {
-    return PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       if (selectedCategoryId && p.categoryId !== selectedCategoryId) return false;
       if (selectedSubCategoryId && p.subCategoryId !== selectedSubCategoryId)
         return false;
@@ -275,7 +275,7 @@ export const CategoryPage: React.FC = () => {
             >
               {lang === 'ar' ? 'الكل' : 'All'}
             </button>
-            {CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 key={cat.id}
                 type="button"

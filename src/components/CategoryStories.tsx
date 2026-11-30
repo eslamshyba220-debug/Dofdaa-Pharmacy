@@ -1,16 +1,17 @@
 import React from 'react';
+import { useCatalog } from '../lib/catalog';
 import { motion } from 'motion/react';
-import { CATEGORIES } from '../data/categories';
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 
 export const CategoryStories: React.FC = () => {
+  const { categories } = useCatalog();
   const { t, navigateCategory } = useStore();
 
   return (
     <section className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8">
       <div className="no-scrollbar flex items-start gap-4 overflow-x-auto pb-2 sm:gap-6">
-        {CATEGORIES.map((cat, idx) => (
+        {categories.map((cat, idx) => (
           <motion.button
             key={cat.id}
             type="button"
