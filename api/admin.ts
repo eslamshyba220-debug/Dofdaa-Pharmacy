@@ -2,15 +2,15 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 
-type Request = {
+export type AdminApiRequest = {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
 };
 
-type Response = {
+export type AdminApiResponse = {
   setHeader(name: string, value: string): void;
-  status(code: number): Response;
+  status(code: number): AdminApiResponse;
   json(body: unknown): void;
 };
 
@@ -63,14 +63,14 @@ const validSession = (cookie: string | undefined, secret: string) => {
   }
 };
 
-const setSessionCookie = (response: Response, value: string) => {
+const setSessionCookie = (response: AdminApiResponse, value: string) => {
   response.setHeader(
     'Set-Cookie',
     `${COOKIE_NAME}=${value}; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=${SESSION_DURATION_SECONDS}${secureCookie}`
   );
 };
 
-export default function handler(request: Request, response: Response) {
+export default function handler(request: AdminApiRequest, response: AdminApiResponse) {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
 
