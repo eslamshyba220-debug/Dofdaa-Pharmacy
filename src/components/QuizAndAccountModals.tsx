@@ -476,8 +476,8 @@ export const SearchResultsView: React.FC = () => {
           </h2>
           <p className="mt-1 text-sm text-[#6B7C76]">
             {lang === 'ar'
-              ? 'جرب البحث بكلمات مثل CeraVe أو Collagen أو SPF.'
-              : 'Try searching for CeraVe, Collagen, SPF, or Mustela.'}
+              ? 'جرّب البحث باسم المنتج أو العلامة التجارية.'
+              : 'Try searching by product name or brand.'}
           </p>
         </div>
       ) : (

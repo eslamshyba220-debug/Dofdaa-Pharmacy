@@ -7,7 +7,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
-import { CategoryStories } from './components/CategoryStories';
 import { OffersCarousel } from './components/OffersCarousel';
 import { CategoryBentoGrid } from './components/CategoryBentoGrid';
 import { QuizBanner } from './components/QuizBanner';
@@ -17,7 +16,7 @@ import { TrustAndReviews } from './components/TrustAndReviews';
 import { Footer, MobileBottomNav } from './components/Footer';
 import { CategoryPage } from './components/CategoryPage';
 import { ProductDetailPage } from './components/ProductDetailPage';
-import { CartDrawer } from './components/CartDrawer';
+import { CartPage } from './components/CartPage';
 import {
   AccountModal,
   QuizModal,
@@ -25,6 +24,7 @@ import {
   WishlistView,
 } from './components/QuizAndAccountModals';
 import { FlyingCartOverlay } from './components/MotionPrimitives';
+import { AdminDashboard } from './components/AdminDashboard';
 
 const PharmacyAppShell: React.FC = () => {
   const { view, toastMessage } = useStore();
@@ -44,7 +44,6 @@ const PharmacyAppShell: React.FC = () => {
               transition={{ duration: 0.22 }}
             >
               <HeroSection />
-              <CategoryStories />
               <OffersCarousel />
               <CategoryBentoGrid />
               <QuizBanner />
@@ -109,7 +108,6 @@ const PharmacyAppShell: React.FC = () => {
 
       {/* Overlays & Modals */}
       <FlyingCartOverlay />
-      <CartDrawer />
       <QuizModal />
       <AccountModal />
 
@@ -240,10 +238,73 @@ const WelcomeOfferOverlay: React.FC = () => {
 };
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
+  useEffect(() => {
+    if (!localStorage.getItem('dofdaa_draft_cleanup_v1')) {
+      const cleanupKey = (key: string) => {
+        try {
+          const value = JSON.parse(localStorage.getItem(key) || '[]');
+          if (Array.isArray(value)) {
+            if (value.some((item: { id?: string }) =>
+              item?.id === 'skin-1' ||
+              item?.id === 'skin-care' ||
+              item?.id === 'NC-84920'
+            )) {
+              localStorage.removeItem(key);
+            }
+          }
+        } catch {
+          // Ignore malformed local data.
+        }
+      };
+      cleanupKey('dofdaa_products_v1');
+      cleanupKey('dofdaa_categories_v1');
+      cleanupKey('dofdaa_orders_v1');
+      cleanupKey('dofdaa_brands_v1');
+      cleanupKey('dofdaa_hero_slides_v1');
+      localStorage.removeItem('dofdaa_admin_account');
+      localStorage.setItem('dofdaa_draft_cleanup_v1', 'true');
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      const saved = JSON.parse(localStorage.getItem('dofdaa_analytics_v1') || '{}');
+      saved[today] = Number(saved[today] || 0) + 1;
+      localStorage.setItem('dofdaa_analytics_v1', JSON.stringify(saved));
+    } catch {
+      localStorage.setItem('dofdaa_analytics_v1', JSON.stringify({ [today]: 1 }));
+    }
+
+    const preventContextMenu = (event: MouseEvent) => event.preventDefault();
+    const preventDrag = (event: DragEvent) => event.preventDefault();
+    const preventCopy = (event: ClipboardEvent) => event.preventDefault();
+    document.addEventListener('contextmenu', preventContextMenu);
+    document.addEventListener('dragstart', preventDrag);
+    document.addEventListener('copy', preventCopy);
+    return () => {
+      document.removeEventListener('contextmenu', preventContextMenu);
+      document.removeEventListener('dragstart', preventDrag);
+      document.removeEventListener('copy', preventCopy);
+    };
+  }, []);
+
+  if (window.location.pathname.replace(/\/$/, '') === '/admin') {
+    return <AdminDashboard />;
+  }
+  if (window.location.pathname.replace(/\/$/, '') === '/cart') {
+    return (
+      <StoreProvider>
+        <CartPage />
+      </StoreProvider>
+    );
+  }
+
+  const [showSplash, setShowSplash] = useState(
+    () => sessionStorage.getItem('dofdaa_splash_seen') !== 'true'
+  );
   const [splashProgress, setSplashProgress] = useState(1);
 
   useEffect(() => {
+    if (!showSplash) return;
     const startedAt = window.performance.now();
     const duration = 2200;
 
@@ -252,13 +313,16 @@ export default function App() {
       const nextProgress = Math.min(100, Math.max(1, Math.floor((elapsed / duration) * 100)));
       setSplashProgress(nextProgress);
     }, 20);
-    const splashTimer = window.setTimeout(() => setShowSplash(false), duration);
+    const splashTimer = window.setTimeout(() => {
+      sessionStorage.setItem('dofdaa_splash_seen', 'true');
+      setShowSplash(false);
+    }, duration);
 
     return () => {
       window.clearTimeout(splashTimer);
       window.clearInterval(progressTimer);
     };
-  }, []);
+  }, [showSplash]);
 
   return (
     <>
@@ -288,7 +352,7 @@ export default function App() {
                     'drop-shadow(0 0 0 rgba(31,71,61,0))',
                   ],
                 }}
-                transition={{ duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
+                transition={{ duration: 1.15, repeat: 0, ease: 'easeInOut' }}
               />
             </motion.div>
 

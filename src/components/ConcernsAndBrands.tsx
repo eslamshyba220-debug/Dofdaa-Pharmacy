@@ -2,14 +2,21 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { PRODUCTS } from '../data/products';
-import { HEALTH_CONCERNS, TRUSTED_BRANDS } from '../data/storeContent';
+import { HEALTH_CONCERNS } from '../data/storeContent';
 import { useStore } from '../context/StoreContext';
 import { RevealSection } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
 
 export const ConcernsAndBrands: React.FC = () => {
-  const { lang, t, navigateCategory } = useStore();
-  const [selectedConcern, setSelectedConcern] = useState<string>(HEALTH_CONCERNS[0].id);
+  const { lang, t, navigateCategory, navigateSearch } = useStore();
+  const [selectedConcern, setSelectedConcern] = useState<string>(HEALTH_CONCERNS[0]?.id || '');
+  const [brands] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('dofdaa_brands_v1') || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   const matchingProducts = useMemo(
     () =>
@@ -100,21 +107,25 @@ export const ConcernsAndBrands: React.FC = () => {
         </div>
 
         <div className="relative overflow-hidden">
-          <div className="animate-marquee flex items-center gap-6 sm:gap-10">
-            {[...TRUSTED_BRANDS, ...TRUSTED_BRANDS].map((brand, i) => (
-              <div
-                key={`${brand.id}-${i}`}
-                className="flex min-w-[180px] flex-col items-center justify-center rounded-[20px] border border-[#527A6B]/10 bg-[#EEF4F1]/50 px-6 py-4 text-center transition-colors hover:bg-[#EEF4F1]"
-              >
-                <span className="text-base font-extrabold tracking-tight text-[#1F473D]">
-                  {brand.name}
-                </span>
-                <span className="mt-0.5 text-[11px] font-medium text-[#6B7C76]">
-                  {brand.origin}
-                </span>
-              </div>
-            ))}
-          </div>
+          {brands.length > 0 && (
+            <div className="animate-marquee flex items-center gap-6 sm:gap-10">
+              {[...brands, ...brands].map((brand: { id: string; name: string; origin?: string; logo?: string }, i: number) => (
+                <button
+                  type="button"
+                  key={`${brand.id}-${i}`}
+                  onClick={() => navigateSearch(brand.name)}
+                  className="flex min-w-[180px] flex-col items-center justify-center rounded-[20px] border border-[#527A6B]/10 bg-[#EEF4F1]/50 px-6 py-4 text-center transition-colors hover:bg-[#EEF4F1]"
+                >
+                  {brand.logo ? (
+                    <img src={brand.logo} alt={brand.name} className="h-12 max-w-[150px] object-contain" />
+                  ) : (
+                    <span className="text-base font-extrabold tracking-tight text-[#1F473D]">{brand.name}</span>
+                  )}
+                  {brand.origin && <span className="mt-1 text-[11px] font-medium text-[#6B7C76]">{brand.origin}</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

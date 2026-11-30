@@ -7,8 +7,8 @@
     --brand-mint: #EEF4F1;
     --brand-gold: #E8B86D;
     --brand-muted: #6B7C76;
-    --font-en: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-ar: 'Tajawal', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-en: 'Alexandria', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-ar: 'Alexandria', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
   html {
@@ -100,5 +100,20 @@ html[dir="rtl"] .animate-marquee {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  img,
+  video {
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+
+  .admin-shell .border,
+  .admin-shell .border-t,
+  .admin-shell .divide-y > *,
+  .admin-shell .divide-slate-100 > * {
+    border-width: 0 !important;
+    border-style: none !important;
+    border-color: transparent !important;
   }
 }

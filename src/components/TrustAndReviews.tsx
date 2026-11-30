@@ -46,6 +46,8 @@ export const TrustAndReviews: React.FC = () => {
 
   const currentReview = CUSTOMER_REVIEWS[reviewIdx];
 
+  if (WHY_CHOOSE_STATS.length === 0 && CUSTOMER_REVIEWS.length === 0) return null;
+
   return (
     <div className="bg-gradient-to-b from-white to-[#EEF4F1]/65 py-12 sm:py-16">
       {/* Why Choose Us Animated Counters */}

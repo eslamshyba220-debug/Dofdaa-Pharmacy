@@ -17,6 +17,7 @@ import {
   OrderReceipt,
   Product,
 } from '../types/pharmacy';
+import { supabase } from '../lib/supabase';
 
 export interface FlyingParticle {
   id: string;
@@ -66,6 +67,7 @@ interface StoreContextValue {
   discountAmount: number;
   cartTotal: number;
   freeShippingThreshold: number;
+  deliveryFee: number;
   addToCart: (
     product: Product,
     quantity?: number,
@@ -126,11 +128,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('nabat_wishlist_v1');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length === 2 &&
+          parsed.includes('skin-2') &&
+          parsed.includes('vit-4')
+        ) {
+          return [];
+        }
+        return Array.isArray(parsed) ? parsed : [];
+      }
     } catch {
       // ignore
     }
-    return ['skin-2', 'vit-4'];
+    return [];
   });
 
   const [promoCode, setPromoCode] = useState('');
@@ -146,23 +159,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const signedIn = localStorage.getItem('dofdaa_signed_in_v1') === 'true';
     return {
       signedIn,
-      name: signedIn ? 'Eslam Shyba' : 'Guest',
-      email: signedIn ? 'eslamshyba220@gmail.com' : '',
-      avatarInitials: signedIn ? 'ES' : 'G',
+      name: signedIn ? '' : '',
+      email: '',
+      avatarInitials: signedIn ? 'U' : 'G',
     };
   });
 
-  const [orders, setOrders] = useState<OrderReceipt[]>([
-    {
-      orderNumber: 'NC-84920',
-      date: '2026-11-18',
-      total: 1935,
-      paymentMethod: 'cod',
-      customerName: 'Eslam Shyba',
-      address: '5th Settlement, New Cairo',
-      itemsCount: 3,
-    },
-  ]);
+  const [orders, setOrders] = useState<OrderReceipt[]>(() => {
+    try {
+      const saved = localStorage.getItem('dofdaa_orders_v1');
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (order: OrderReceipt) => order.orderNumber !== 'NC-84920'
+      );
+    } catch {
+      return [];
+    }
+  });
 
   const cartIconRef = useRef<HTMLButtonElement | null>(null);
   const mobileCartIconRef = useRef<HTMLButtonElement | null>(null);
@@ -396,26 +411,62 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const discountAmount = useMemo(() => {
-    if (user.signedIn || promoCode.trim().toUpperCase() === 'NABAT15') {
-      return Math.round(cartSubtotal * 0.15);
-    }
+    if (user.signedIn) return Math.round(cartSubtotal * 0.15);
     return 0;
   }, [cartSubtotal, promoCode, user.signedIn]);
 
   const cartTotal = Math.max(0, cartSubtotal - discountAmount);
-  const freeShippingThreshold = 750;
+  const deliverySettings = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('dofdaa_delivery_v1') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const freeShippingThreshold =
+    typeof deliverySettings.freeThreshold === 'number' ? deliverySettings.freeThreshold : 750;
+  const deliveryFee =
+    typeof deliverySettings.deliveryFee === 'number' ? deliverySettings.deliveryFee : 45;
 
-  const signInDemo = useCallback(() => {
-    localStorage.setItem('dofdaa_signed_in_v1', 'true');
-    setUser({
-      signedIn: true,
-      name: 'Eslam Shyba',
-      email: 'eslamshyba220@gmail.com',
-      avatarInitials: 'ES',
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data }) => {
+      const account = data.user;
+      if (!account) return;
+      const name =
+        String(account.user_metadata?.full_name || account.user_metadata?.name || '').trim();
+      setUser({
+        signedIn: true,
+        name,
+        email: account.email || '',
+        avatarInitials: name
+          ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+          : 'U',
+      });
+      localStorage.setItem('dofdaa_signed_in_v1', 'true');
     });
   }, []);
 
-  const signOutDemo = useCallback(() => {
+  const signInDemo = useCallback(async () => {
+    if (!supabase) {
+      showToast(
+        lang === 'ar'
+          ? 'فعّل إعدادات Supabase وGoogle OAuth أولًا'
+          : 'Configure Supabase and Google OAuth first'
+      );
+      return;
+    }
+    const redirectTo =
+      (import.meta.env.VITE_GOOGLE_REDIRECT_URL as string | undefined) ||
+      window.location.origin;
+    await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo },
+    });
+  }, [lang, showToast]);
+
+  const signOutDemo = useCallback(async () => {
+    if (supabase) await supabase.auth.signOut();
     localStorage.setItem('dofdaa_signed_in_v1', 'false');
     setUser({
       signedIn: false,
@@ -426,7 +477,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const placeOrder = useCallback((receipt: OrderReceipt) => {
-    setOrders((prev) => [receipt, ...prev]);
+    setOrders((prev) => {
+      const next = [receipt, ...prev];
+      try {
+        localStorage.setItem('dofdaa_orders_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
     setCart([]);
     setPromoCode('');
   }, []);
@@ -459,6 +518,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     discountAmount,
     cartTotal,
     freeShippingThreshold,
+    deliveryFee,
     addToCart,
     updateCartQty,
     removeFromCart,

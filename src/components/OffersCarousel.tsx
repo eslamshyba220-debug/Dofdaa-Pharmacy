@@ -13,7 +13,7 @@ export const OffersCarousel: React.FC = () => {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || OFFER_SLIDES.length === 0) return;
     const timer = window.setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % OFFER_SLIDES.length);
     }, SLIDE_DURATION);
@@ -21,6 +21,7 @@ export const OffersCarousel: React.FC = () => {
   }, [paused]);
 
   const current = OFFER_SLIDES[activeIdx];
+  if (!current) return null;
 
   const handleNext = () => setActiveIdx((prev) => (prev + 1) % OFFER_SLIDES.length);
   const handlePrev = () =>

@@ -130,13 +130,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   type="button"
-                  onClick={() =>
-                    showToast(
-                      lang === 'ar'
-                        ? 'الخط الساخن الصيدلي: 19842'
-                        : 'Pharmacy Hotline: 19842'
-                    )
-                  }
+                  onClick={() => window.location.href = 'tel:035840040'}
                   className="hover:text-[#E8B86D]"
                 >
                   {lang === 'ar' ? 'سياسة الاستبدال والشحن' : 'Shipping & Returns'}
@@ -153,20 +147,24 @@ export const Footer: React.FC = () => {
             <div className="mt-4 space-y-3 text-xs text-[#EEF4F1]/85">
               <div className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 text-[#E8B86D]" />
-                <span className="tabular-nums">19842 (24/7 Hotline)</span>
+                <a href="tel:035840040" className="tabular-nums" dir="ltr">035840040</a>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Phone className="h-4 w-4 text-[#E8B86D]" />
+                <a href="tel:01080506930" className="tabular-nums" dir="ltr">01080506930</a>
               </div>
               <div className="flex items-center gap-2.5">
                 <Mail className="h-4 w-4 text-[#E8B86D]" />
-                <span>care@dofdaa-pharmacy.eg</span>
+                <a href="mailto:Dofdaa.pharmacy@gmail.com">Dofdaa.pharmacy@gmail.com</a>
+              </div>
+              <div className="flex items-start gap-2.5 leading-relaxed">
+                <LayoutGrid className="mt-0.5 h-4 w-4 shrink-0 text-[#E8B86D]" />
+                <span>٧٨ شارع عبدالسلام عارف – جليم – بجوار بنك QNB</span>
               </div>
               <button
                 type="button"
                 onClick={() =>
-                  showToast(
-                    lang === 'ar'
-                      ? 'تم نسخ رقم واتساب الصيدلي: +20 100 555 1984'
-                      : 'Pharmacist WhatsApp: +20 100 555 1984'
-                  )
+                    window.open('https://wa.me/201080506930', '_blank', 'noopener,noreferrer')
                 }
                 className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#527A6B] px-4 py-3 text-xs font-bold text-white transition-colors hover:bg-[#E8B86D] hover:text-[#1F473D]"
               >
@@ -177,35 +175,6 @@ export const Footer: React.FC = () => {
               </button>
             </div>
 
-            {/* App Store Badges */}
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  showToast(
-                    lang === 'ar' ? 'تطبيق iOS متاح قريباً' : 'Dofdaa Pharmacy iOS App'
-                  )
-                }
-                className="flex-1 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-start transition-colors hover:bg-white/20"
-              >
-                <span className="block text-[9px] text-white/70">Download on</span>
-                <span className="text-xs font-bold text-white">App Store</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  showToast(
-                    lang === 'ar'
-                      ? 'تطبيق أندرويد متاح قريباً'
-                      : 'Dofdaa Pharmacy Android App'
-                  )
-                }
-                className="flex-1 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-start transition-colors hover:bg-white/20"
-              >
-                <span className="block text-[9px] text-white/70">Get it on</span>
-                <span className="text-xs font-bold text-white">Google Play</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -310,7 +279,7 @@ export const MobileBottomNav: React.FC = () => {
         <button
           ref={mobileCartIconRef}
           type="button"
-          onClick={() => setIsCartOpen(true)}
+          onClick={() => { window.location.assign('/cart'); }}
           className="relative flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 text-[11px] font-bold text-[#1F473D]"
         >
           <div className="relative">

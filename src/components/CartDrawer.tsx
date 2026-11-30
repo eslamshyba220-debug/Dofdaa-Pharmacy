@@ -28,6 +28,7 @@ export const CartDrawer: React.FC = () => {
     discountAmount,
     cartTotal,
     freeShippingThreshold,
+    deliveryFee,
     updateCartQty,
     removeFromCart,
     navigateCategory,
@@ -38,12 +39,12 @@ export const CartDrawer: React.FC = () => {
 
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [customerName, setCustomerName] = useState(user.name || '');
-  const [phone, setPhone] = useState('01005551984');
-  const [address, setAddress] = useState('5th Settlement, New Cairo');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'card'>('cod');
   const [lastReceipt, setLastReceipt] = useState<OrderReceipt | null>(null);
 
-  const shippingFee = cartSubtotal >= freeShippingThreshold || cartSubtotal === 0 ? 0 : 45;
+  const shippingFee = cartSubtotal >= freeShippingThreshold || cartSubtotal === 0 ? 0 : deliveryFee;
   const finalTotal = cartTotal + shippingFee;
   const remainingForFree = Math.max(0, freeShippingThreshold - cartSubtotal);
   const freeProgress = Math.min(100, (cartSubtotal / freeShippingThreshold) * 100);
@@ -61,11 +62,21 @@ export const CartDrawer: React.FC = () => {
     const receipt: OrderReceipt = {
       orderNumber: `NC-${Math.floor(10000 + Math.random() * 89999)}`,
       date: new Date().toISOString().slice(0, 10),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       total: finalTotal,
       paymentMethod,
       customerName: customerName.trim(),
+      phone: phone.trim(),
       address: address.trim(),
       itemsCount: cartCount,
+      status: 'new',
+      items: cart.map((item) => ({
+        id: item.product.id,
+        name: lang === 'ar' ? item.product.name.ar : item.product.name.en,
+        image: item.product.image,
+        quantity: item.quantity,
+        price: item.product.price,
+      })),
     };
     setLastReceipt(receipt);
     placeOrder(receipt);

@@ -35,6 +35,7 @@ export interface Category {
 
 export interface Product {
   id: string;
+  brandId?: string;
   categoryId: string;
   subCategoryId: string;
   brand: string;
@@ -95,17 +96,49 @@ export interface CustomerReview {
 export interface BrandItem {
   id: string;
   name: string;
-  origin: string;
+  origin?: string;
+  logo?: string;
 }
 
 export interface OrderReceipt {
   orderNumber: string;
   date: string;
+  time?: string;
   total: number;
   paymentMethod: 'cod' | 'card';
   customerName: string;
+  phone?: string;
   address: string;
   itemsCount: number;
+  status?: 'new' | 'confirmed' | 'out_for_delivery' | 'delivered' | 'cancelled';
+  items?: {
+    id: string;
+    name: string;
+    image: string;
+    quantity: number;
+    price: number;
+  }[];
+}
+
+export interface HeroSlide {
+  id: string;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  desktopImage: string;
+  mobileImage: string;
+  linkCategoryId?: string;
+  enabled: boolean;
+}
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  productName: string;
+  customerName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  status: 'pending' | 'approved' | 'rejected';
 }
 
 export type AppView = 'home' | 'category' | 'product' | 'wishlist' | 'search';

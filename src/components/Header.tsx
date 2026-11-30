@@ -41,7 +41,7 @@ export const Header: React.FC = () => {
   const [announcementIdx, setAnnouncementIdx] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
-  const [hoveredCatId, setHoveredCatId] = useState<string>(CATEGORIES[0].id);
+  const [hoveredCatId, setHoveredCatId] = useState<string>(CATEGORIES[0]?.id || '');
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
@@ -51,16 +51,13 @@ export const Header: React.FC = () => {
 
   const cyclingPlaceholders = useMemo(
     () => [
-      { en: 'Search Hyalu B5 Serum...', ar: 'ابحث عن سيروم هيالو B5...' },
-      { en: 'Search Invisible SPF 50+...', ar: 'ابحث عن واقي شمس SPF 50+...' },
-      { en: 'Search Marine Collagen...', ar: 'ابحث عن الكولاجين البحري...' },
-      { en: 'Search Mustela Baby Lotion...', ar: 'ابحث عن لوشن موستيلا للطفل...' },
-      { en: 'Search Sonic Toothbrush...', ar: 'ابحث عن فرشاة الأسنان الكهربائية...' },
+      { en: 'Search pharmacy products...', ar: 'ابحث عن منتجات الصيدلية...' },
     ],
     []
   );
 
   useEffect(() => {
+    if (ANNOUNCEMENTS.length < 2) return;
     const id = window.setInterval(() => {
       setAnnouncementIdx((prev) => (prev + 1) % ANNOUNCEMENTS.length);
     }, 4500);
@@ -103,7 +100,7 @@ export const Header: React.FC = () => {
   }, [searchQuery]);
 
   const activeMegaCategory = useMemo(
-    () => CATEGORIES.find((c) => c.id === hoveredCatId) || CATEGORIES[0],
+    () => CATEGORIES.find((c) => c.id === hoveredCatId) || CATEGORIES[0] || null,
     [hoveredCatId]
   );
 
@@ -130,7 +127,7 @@ export const Header: React.FC = () => {
   return (
     <div className="sticky top-0 z-50">
       {/* 1. Slim Animated Announcement Bar */}
-      <div className="hidden h-8 overflow-hidden bg-[#1F473D] text-white sm:flex items-center justify-center px-4">
+      {ANNOUNCEMENTS.length > 0 && <div className="hidden h-8 overflow-hidden bg-[#1F473D] text-white sm:flex items-center justify-center px-4">
         <AnimatePresence mode="wait">
           <motion.p
             key={announcementIdx}
@@ -143,7 +140,7 @@ export const Header: React.FC = () => {
             {t(ANNOUNCEMENTS[announcementIdx])}
           </motion.p>
         </AnimatePresence>
-      </div>
+      </div>}
 
       {/* 2. Sticky Glass Header that shrinks on scroll */}
       <header
@@ -347,7 +344,7 @@ export const Header: React.FC = () => {
               animate={cartBounceKey > 0 ? { scale: [1, 1.18, 0.94, 1] } : {}}
               transition={{ duration: 0.35 }}
               type="button"
-              onClick={() => setIsCartOpen(true)}
+              onClick={() => { window.location.assign('/cart'); }}
               aria-label={lang === 'ar' ? 'سلة التسوق' : 'Shopping Bag'}
               className="relative hidden h-10 items-center gap-2 rounded-2xl bg-[#1F473D] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#527A6B] sm:flex"
             >
@@ -398,7 +395,7 @@ export const Header: React.FC = () => {
 
         {/* Desktop Mega Menu Dropdown */}
         <AnimatePresence>
-          {megaMenuOpen && (
+          {megaMenuOpen && activeMegaCategory && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}

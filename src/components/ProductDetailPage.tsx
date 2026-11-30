@@ -17,6 +17,7 @@ import { PRODUCTS } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
+import { ProductReview } from '../types/pharmacy';
 
 export const ProductDetailPage: React.FC = () => {
   const {
@@ -36,15 +37,17 @@ export const ProductDetailPage: React.FC = () => {
   );
 
   const category = useMemo(
-    () => CATEGORIES.find((c) => c.id === product.categoryId),
-    [product.categoryId]
+    () => product ? CATEGORIES.find((c) => c.id === product.categoryId) : undefined,
+    [product]
   );
 
   const relatedProducts = useMemo(
     () =>
-      PRODUCTS.filter(
-        (p) => p.categoryId === product.categoryId && p.id !== product.id
-      ).slice(0, 4),
+      product
+        ? PRODUCTS.filter(
+            (p) => p.categoryId === product.categoryId && p.id !== product.id
+          ).slice(0, 4)
+        : [],
     [product]
   );
 
@@ -55,21 +58,66 @@ export const ProductDetailPage: React.FC = () => {
     product.variants?.[0] || product.size
   );
   const [activeTab, setActiveTab] = useState<'desc' | 'usage' | 'ingredients'>('desc');
+  const [reviewName, setReviewName] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviews, setReviews] = useState<ProductReview[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('dofdaa_reviews_v1') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const mainImgRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActiveImageIdx(0);
     setZoomed(false);
     setQty(1);
-    setSelectedVariant(product.variants?.[0] || product.size);
+    if (product) setSelectedVariant(product.variants?.[0] || product.size);
     setActiveTab('desc');
   }, [product]);
+
+  if (!product) {
+    return (
+      <main className="flex min-h-[60vh] items-center justify-center px-4 text-center">
+        <div>
+          <h1 className="text-2xl font-black text-[#1F473D]">
+            {lang === 'ar' ? 'لا توجد منتجات متاحة الآن' : 'No products available'}
+          </h1>
+          <button type="button" onClick={navigateHome} className="mt-5 rounded-xl bg-[#1F473D] px-5 py-3 text-sm font-bold text-white">
+            {lang === 'ar' ? 'العودة للرئيسية' : 'Back to home'}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   const wishlisted = isWishlisted(product.id);
   const discountPct =
     product.oldPrice && product.oldPrice > product.price
       ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
       : 0;
+
+  const submitReview = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!reviewName.trim() || !reviewComment.trim()) return;
+    const review: ProductReview = {
+      id: `review-${Date.now()}`,
+      productId: product.id,
+      productName: t(product.name),
+      customerName: reviewName.trim(),
+      rating: reviewRating,
+      comment: reviewComment.trim(),
+      createdAt: new Date().toISOString(),
+      status: 'pending',
+    };
+    const next = [review, ...reviews];
+    setReviews(next);
+    localStorage.setItem('dofdaa_reviews_v1', JSON.stringify(next));
+    setReviewName('');
+    setReviewComment('');
+  };
 
   return (
     <div className="min-h-screen bg-[#FAFDFB] pb-24 md:pb-16">
@@ -358,6 +406,42 @@ export const ProductDetailPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        <section className="mt-14 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div>
+            <h2 className="text-2xl font-extrabold text-[#1F473D]">
+              {lang === 'ar' ? 'تقييمات العملاء' : 'Customer Reviews'}
+            </h2>
+            <div className="mt-5 space-y-3">
+              {reviews.filter((review) => review.productId === product.id && review.status === 'approved').map((review) => (
+                <article key={review.id} className="rounded-2xl bg-[#eef4f1]/70 p-5">
+                  <div className="flex items-center justify-between"><b>{review.customerName}</b><span className="flex text-[#E8B86D]">{Array.from({ length: 5 }).map((_, index) => <Star key={index} className={`h-4 w-4 ${index < review.rating ? 'fill-current' : 'text-[#527A6B]/20'}`} />)}</span></div>
+                  <p className="mt-3 text-sm leading-relaxed text-[#6B7C76]">{review.comment}</p>
+                </article>
+              ))}
+              {reviews.filter((review) => review.productId === product.id && review.status === 'approved').length === 0 && (
+                <p className="rounded-2xl bg-[#eef4f1]/60 p-6 text-center text-sm text-[#6B7C76]">
+                  {lang === 'ar' ? 'لا توجد تقييمات معتمدة بعد' : 'No approved reviews yet'}
+                </p>
+              )}
+            </div>
+          </div>
+          <form onSubmit={submitReview} className="h-fit rounded-2xl bg-white p-5 shadow-sm">
+            <h3 className="font-extrabold text-[#1F473D]">{lang === 'ar' ? 'اكتب تعليقك' : 'Write a review'}</h3>
+            <input required value={reviewName} onChange={(event) => setReviewName(event.target.value)} placeholder={lang === 'ar' ? 'اسمك' : 'Your name'} className="mt-4 w-full rounded-xl border border-[#527A6B]/15 px-4 py-3 text-sm" />
+            <div className="mt-4 flex gap-1" aria-label="Rating">
+              {[1, 2, 3, 4, 5].map((rating) => (
+                <button type="button" key={rating} onClick={() => setReviewRating(rating)} className="rounded-lg p-1">
+                  <Star className={`h-5 w-5 ${rating <= reviewRating ? 'fill-[#E8B86D] text-[#E8B86D]' : 'text-[#527A6B]/20'}`} />
+                </button>
+              ))}
+            </div>
+            <textarea required value={reviewComment} onChange={(event) => setReviewComment(event.target.value)} rows={4} placeholder={lang === 'ar' ? 'اكتب رأيك عن المنتج...' : 'Share your experience...'} className="mt-3 w-full rounded-xl border border-[#527A6B]/15 px-4 py-3 text-sm" />
+            <button type="submit" className="mt-3 w-full rounded-xl bg-[#1F473D] py-3 text-sm font-bold text-white">
+              {lang === 'ar' ? 'إرسال للمراجعة' : 'Submit for review'}
+            </button>
+          </form>
+        </section>
 
         {/* Related Products Rail */}
         {relatedProducts.length > 0 && (
