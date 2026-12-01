@@ -1,21 +1,6 @@
-import {
-  BrandItem,
-  CustomerReview,
-  HealthConcern,
-  LocalizedText,
-  OfferSlide,
-} from '../types/pharmacy';
-
-export const ANNOUNCEMENTS: LocalizedText[] = [
-];
-
-export const OFFER_SLIDES: OfferSlide[] = [
-];
+import { HealthConcern, LocalizedText } from '../types/pharmacy';
 
 export const HEALTH_CONCERNS: HealthConcern[] = [
-];
-
-export const TRUSTED_BRANDS: BrandItem[] = [
 ];
 
 export const WHY_CHOOSE_STATS: Array<{
@@ -26,5 +11,3 @@ export const WHY_CHOOSE_STATS: Array<{
   label: LocalizedText;
   detail: LocalizedText;
 }> = [];
-
-export const CUSTOMER_REVIEWS: CustomerReview[] = [];

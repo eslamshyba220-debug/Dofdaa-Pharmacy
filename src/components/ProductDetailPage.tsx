@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useCatalog } from '../lib/catalog';
+import { createProductReview, refreshPublicCatalog, useCatalog } from '../lib/catalog';
 import { motion } from 'motion/react';
 import {
   CheckCircle2,
@@ -16,10 +16,9 @@ import {
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
-import { ProductReview } from '../types/pharmacy';
 
 export const ProductDetailPage: React.FC = () => {
-  const { categories, products } = useCatalog();
+  const { categories, products, reviews } = useCatalog();
   const {
     lang,
     t,
@@ -29,6 +28,7 @@ export const ProductDetailPage: React.FC = () => {
     addToCart,
     toggleWishlist,
     isWishlisted,
+    showToast,
   } = useStore();
 
   const product = useMemo(
@@ -61,13 +61,8 @@ export const ProductDetailPage: React.FC = () => {
   const [reviewName, setReviewName] = useState('');
   const [reviewComment, setReviewComment] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
-  const [reviews, setReviews] = useState<ProductReview[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('dofdaa_reviews_v1') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [reviewError, setReviewError] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const mainImgRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -99,24 +94,28 @@ export const ProductDetailPage: React.FC = () => {
       ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
       : 0;
 
-  const submitReview = (event: React.FormEvent) => {
+  const submitReview = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!reviewName.trim() || !reviewComment.trim()) return;
-    const review: ProductReview = {
-      id: `review-${Date.now()}`,
-      productId: product.id,
-      productName: t(product.name),
-      customerName: reviewName.trim(),
-      rating: reviewRating,
-      comment: reviewComment.trim(),
-      createdAt: new Date().toISOString(),
-      status: 'pending',
-    };
-    const next = [review, ...reviews];
-    setReviews(next);
-    localStorage.setItem('dofdaa_reviews_v1', JSON.stringify(next));
-    setReviewName('');
-    setReviewComment('');
+    setReviewError('');
+    setReviewSubmitting(true);
+    try {
+      await createProductReview({
+        productId: product.id,
+        productName: t(product.name),
+        customerName: reviewName.trim(),
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      await refreshPublicCatalog();
+      setReviewName('');
+      setReviewComment('');
+      showToast(lang === 'ar' ? 'تم إرسال تقييمك للمراجعة.' : 'Your review was submitted for moderation.');
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : 'تعذر إرسال التقييم إلى قاعدة البيانات.');
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
   return (
@@ -413,13 +412,13 @@ export const ProductDetailPage: React.FC = () => {
               {lang === 'ar' ? 'تقييمات العملاء' : 'Customer Reviews'}
             </h2>
             <div className="mt-5 space-y-3">
-              {reviews.filter((review) => review.productId === product.id && review.status === 'approved').map((review) => (
+              {reviews.filter((review) => review.productId === product.id).map((review) => (
                 <article key={review.id} className="rounded-2xl bg-[#eef4f1]/70 p-5">
                   <div className="flex items-center justify-between"><b>{review.customerName}</b><span className="flex text-[#E8B86D]">{Array.from({ length: 5 }).map((_, index) => <Star key={index} className={`h-4 w-4 ${index < review.rating ? 'fill-current' : 'text-[#527A6B]/20'}`} />)}</span></div>
                   <p className="mt-3 text-sm leading-relaxed text-[#6B7C76]">{review.comment}</p>
                 </article>
               ))}
-              {reviews.filter((review) => review.productId === product.id && review.status === 'approved').length === 0 && (
+              {reviews.filter((review) => review.productId === product.id).length === 0 && (
                 <p className="rounded-2xl bg-[#eef4f1]/60 p-6 text-center text-sm text-[#6B7C76]">
                   {lang === 'ar' ? 'لا توجد تقييمات معتمدة بعد' : 'No approved reviews yet'}
                 </p>
@@ -428,6 +427,7 @@ export const ProductDetailPage: React.FC = () => {
           </div>
           <form onSubmit={submitReview} className="h-fit rounded-2xl bg-white p-5 shadow-sm">
             <h3 className="font-extrabold text-[#1F473D]">{lang === 'ar' ? 'اكتب تعليقك' : 'Write a review'}</h3>
+            {reviewError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">{reviewError}</p>}
             <input required value={reviewName} onChange={(event) => setReviewName(event.target.value)} placeholder={lang === 'ar' ? 'اسمك' : 'Your name'} className="mt-4 w-full rounded-xl border border-[#527A6B]/15 px-4 py-3 text-sm" />
             <div className="mt-4 flex gap-1" aria-label="Rating">
               {[1, 2, 3, 4, 5].map((rating) => (
@@ -437,8 +437,10 @@ export const ProductDetailPage: React.FC = () => {
               ))}
             </div>
             <textarea required value={reviewComment} onChange={(event) => setReviewComment(event.target.value)} rows={4} placeholder={lang === 'ar' ? 'اكتب رأيك عن المنتج...' : 'Share your experience...'} className="mt-3 w-full rounded-xl border border-[#527A6B]/15 px-4 py-3 text-sm" />
-            <button type="submit" className="mt-3 w-full rounded-xl bg-[#1F473D] py-3 text-sm font-bold text-white">
-              {lang === 'ar' ? 'إرسال للمراجعة' : 'Submit for review'}
+            <button type="submit" disabled={reviewSubmitting} className="mt-3 w-full rounded-xl bg-[#1F473D] py-3 text-sm font-bold text-white disabled:opacity-60">
+              {reviewSubmitting
+                ? (lang === 'ar' ? 'جارٍ الإرسال…' : 'Submitting…')
+                : (lang === 'ar' ? 'إرسال للمراجعة' : 'Submit for review')}
             </button>
           </form>
         </section>

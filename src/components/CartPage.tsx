@@ -28,6 +28,8 @@ export const CartPage: React.FC = () => {
   const [address, setAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'card'>('cod');
   const [confirmed, setConfirmed] = useState<OrderReceipt | null>(null);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState('');
 
   const shippingFee =
     cartSubtotal >= freeShippingThreshold || cartSubtotal === 0 ? 0 : deliveryFee;
@@ -35,14 +37,19 @@ export const CartPage: React.FC = () => {
   const remaining = Math.max(0, freeShippingThreshold - cartSubtotal);
   const progress = Math.min(100, (cartSubtotal / freeShippingThreshold) * 100);
 
-  const submitOrder = (event: React.FormEvent) => {
+  const submitOrder = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!cart.length || !customerName.trim() || !phone.trim() || !address.trim()) return;
+    if (orderSubmitting || !cart.length || !customerName.trim() || !phone.trim() || !address.trim()) return;
+    setOrderError('');
+    setOrderSubmitting(true);
     const receipt: OrderReceipt = {
-      orderNumber: `DF-${Math.floor(10000 + Math.random() * 89999)}`,
+      orderNumber: `DF-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`,
       date: new Date().toISOString().slice(0, 10),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       total: finalTotal,
+      subtotal: cartSubtotal,
+      discount: discountAmount,
+      deliveryFee: shippingFee,
       paymentMethod,
       customerName: customerName.trim(),
       phone: phone.trim(),
@@ -57,8 +64,14 @@ export const CartPage: React.FC = () => {
         price: item.product.price,
       })),
     };
-    setConfirmed(receipt);
-    placeOrder(receipt);
+    try {
+      await placeOrder(receipt);
+      setConfirmed(receipt);
+    } catch (error) {
+      setOrderError(error instanceof Error ? error.message : 'تعذر حفظ الطلب في قاعدة البيانات.');
+    } finally {
+      setOrderSubmitting(false);
+    }
   };
 
   if (confirmed) {
@@ -144,6 +157,7 @@ export const CartPage: React.FC = () => {
             <aside className="h-fit rounded-2xl border border-[#527a6b]/10 bg-white p-5">
               <form onSubmit={submitOrder} className="space-y-3">
                 <h2 className="mb-4 text-lg font-black">{lang === 'ar' ? 'بيانات التوصيل' : 'Delivery details'}</h2>
+                {orderError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">{orderError}</p>}
                 <input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder={lang === 'ar' ? 'الاسم الكامل' : 'Full name'} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm" />
                 <input required value={phone} onChange={(event) => setPhone(event.target.value)} type="tel" placeholder={lang === 'ar' ? 'رقم الموبايل' : 'Mobile number'} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm" />
                 <textarea required value={address} onChange={(event) => setAddress(event.target.value)} rows={3} placeholder={lang === 'ar' ? 'عنوان التوصيل بالتفصيل' : 'Full delivery address'} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm" />
@@ -159,8 +173,10 @@ export const CartPage: React.FC = () => {
                   <div className="flex justify-between"><span>{lang === 'ar' ? 'التوصيل' : 'Delivery'}</span><b>{shippingFee === 0 ? lang === 'ar' ? 'مجاني' : 'Free' : `${shippingFee} ج.م`}</b></div>
                   <div className="flex justify-between border-t border-[#eef4f1] pt-3 text-lg"><span className="font-black">{lang === 'ar' ? 'الإجمالي' : 'Total'}</span><b>{finalTotal} ج.م</b></div>
                 </div>
-                <button type="submit" className="w-full rounded-2xl bg-[#1f473d] py-4 text-sm font-bold text-white">
-                  {lang === 'ar' ? 'تأكيد الطلب' : 'Confirm order'}
+                <button type="submit" disabled={orderSubmitting} className="w-full rounded-2xl bg-[#1f473d] py-4 text-sm font-bold text-white disabled:opacity-60">
+                  {orderSubmitting
+                    ? (lang === 'ar' ? 'جارٍ حفظ الطلب…' : 'Saving order…')
+                    : (lang === 'ar' ? 'تأكيد الطلب' : 'Confirm order')}
                 </button>
               </form>
             </aside>

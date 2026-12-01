@@ -8,16 +8,9 @@ import { RevealSection } from './MotionPrimitives';
 import { ProductCard } from './ProductCard';
 
 export const ConcernsAndBrands: React.FC = () => {
-  const { products } = useCatalog();
+  const { products, brands } = useCatalog();
   const { lang, t, navigateCategory, navigateSearch } = useStore();
   const [selectedConcern, setSelectedConcern] = useState<string>(HEALTH_CONCERNS[0]?.id || '');
-  const [brands] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('dofdaa_brands_v1') || '[]');
-    } catch {
-      return [];
-    }
-  });
 
   const matchingProducts = useMemo(
     () =>

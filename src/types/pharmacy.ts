@@ -104,12 +104,17 @@ export interface OrderReceipt {
   orderNumber: string;
   date: string;
   time?: string;
+  createdAt?: string;
   total: number;
+  subtotal?: number;
+  discount?: number;
+  deliveryFee?: number;
   paymentMethod: 'cod' | 'card';
   customerName: string;
   phone?: string;
   address: string;
   itemsCount: number;
+  customerUserId?: string;
   status?: 'new' | 'confirmed' | 'out_for_delivery' | 'delivered' | 'cancelled';
   items?: {
     id: string;
@@ -139,6 +144,33 @@ export interface ProductReview {
   comment: string;
   createdAt: string;
   status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface DeliverySettings {
+  deliveryFee: number;
+  freeThreshold: number;
+  zones: string;
+}
+
+export interface StoreSettings {
+  shopName: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  address: string;
+  taxNumber: string;
+  workingHours: string;
+  announcement: string;
+}
+
+export interface CustomerRecord {
+  id: string;
+  authUserId: string | null;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string;
+  createdAt: string;
 }
 
 export type AppView = 'home' | 'category' | 'product' | 'wishlist' | 'search';

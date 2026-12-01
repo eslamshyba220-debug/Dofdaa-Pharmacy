@@ -1,31 +1,36 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { OFFER_SLIDES } from '../data/storeContent';
+import { useCatalog } from '../lib/catalog';
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 
 const SLIDE_DURATION = 5500;
 
 export const OffersCarousel: React.FC = () => {
-  const { t, navigateCategory } = useStore();
+  const { lang, t, navigateCategory } = useStore();
+  const { heroSlides } = useCatalog();
   const [activeIdx, setActiveIdx] = useState(0);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (paused || OFFER_SLIDES.length === 0) return;
+    if (paused || heroSlides.length === 0) return;
     const timer = window.setInterval(() => {
-      setActiveIdx((prev) => (prev + 1) % OFFER_SLIDES.length);
+      setActiveIdx((prev) => (prev + 1) % heroSlides.length);
     }, SLIDE_DURATION);
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, [paused, heroSlides.length]);
 
-  const current = OFFER_SLIDES[activeIdx];
+  useEffect(() => {
+    setActiveIdx((index) => Math.min(index, Math.max(0, heroSlides.length - 1)));
+  }, [heroSlides.length]);
+
+  const current = heroSlides[activeIdx];
   if (!current) return null;
 
-  const handleNext = () => setActiveIdx((prev) => (prev + 1) % OFFER_SLIDES.length);
+  const handleNext = () => setActiveIdx((prev) => (prev + 1) % heroSlides.length);
   const handlePrev = () =>
-    setActiveIdx((prev) => (prev - 1 + OFFER_SLIDES.length) % OFFER_SLIDES.length);
+    setActiveIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
 
   return (
     <section
@@ -46,7 +51,7 @@ export const OffersCarousel: React.FC = () => {
               className="absolute inset-0"
             >
               <ShimmerImage
-                src={current.image}
+                src={current.desktopImage || current.mobileImage}
                 alt={t(current.title)}
                 containerClassName="h-full w-full"
                 className="h-full w-full object-cover"
@@ -67,7 +72,7 @@ export const OffersCarousel: React.FC = () => {
                 transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
               >
                 <p className="text-xs font-bold tracking-wider text-[#E8B86D]">
-                  {t(current.kicker)}
+                  {lang === 'ar' ? 'عروض صيدلية ضفدع' : 'Dofdaa Pharmacy Offers'}
                 </p>
                 <h2 className="mt-2.5 max-w-xl text-2xl font-extrabold leading-tight text-white text-balance sm:text-4xl">
                   {t(current.title)}
@@ -78,10 +83,11 @@ export const OffersCarousel: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => navigateCategory(current.targetCategoryId)}
+                  disabled={!current.linkCategoryId}
+                  onClick={() => current.linkCategoryId && navigateCategory(current.linkCategoryId)}
                   className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-[#E8B86D] px-6 py-3 text-sm font-extrabold text-[#1F473D] shadow-lg transition-transform duration-200 hover:-translate-y-0.5 hover:bg-white"
                 >
-                  <span>{t(current.ctaText)}</span>
+                  <span>{lang === 'ar' ? 'تسوق الآن' : 'Shop now'}</span>
                   <ArrowRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
               </motion.div>
@@ -92,7 +98,7 @@ export const OffersCarousel: React.FC = () => {
         {/* Navigation Arrows & Custom Progress-Bar Indicators */}
         <div className="relative z-10 flex items-center justify-between gap-4 bg-[#1F473D]/60 px-6 py-3 backdrop-blur-md sm:px-10">
           <div className="flex flex-1 items-center gap-2.5 max-w-sm">
-            {OFFER_SLIDES.map((slide, idx) => {
+            {heroSlides.map((slide, idx) => {
               const isActive = idx === activeIdx;
               return (
                 <button

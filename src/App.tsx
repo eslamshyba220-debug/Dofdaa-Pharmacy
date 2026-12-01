@@ -25,12 +25,23 @@ import {
 } from './components/QuizAndAccountModals';
 import { FlyingCartOverlay } from './components/MotionPrimitives';
 import { AdminDashboard } from './components/AdminDashboard';
+import { refreshPublicCatalog, useCatalog } from './lib/catalog';
+import { supabase } from './lib/supabase';
 
 const PharmacyAppShell: React.FC = () => {
   const { view, toastMessage } = useStore();
+  const { error: catalogError } = useCatalog();
 
   return (
     <div className="min-h-screen bg-white text-[#1F473D]">
+      {catalogError && (
+        <div role="alert" className="flex flex-wrap items-center justify-center gap-3 bg-red-50 px-4 py-3 text-center text-sm font-bold text-red-800">
+          <span>تعذر تحميل بيانات المتجر من Supabase: {catalogError}</span>
+          <button type="button" onClick={() => void refreshPublicCatalog()} className="underline underline-offset-2">
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
       <Header />
 
       <main>
@@ -149,7 +160,8 @@ const WelcomeOfferOverlay: React.FC = () => {
 
   const signIn = () => {
     signInDemo();
-    localStorage.setItem('dofdaa_offer_dismissed_v1', 'true');
+    sessionStorage.setItem('dofdaa_offer_dismissed_v1', 'true');
+    setDismissed(true);
     setVisible(false);
   };
 
@@ -239,37 +251,17 @@ const WelcomeOfferOverlay: React.FC = () => {
 
 export default function App() {
   useEffect(() => {
-    if (!localStorage.getItem('dofdaa_draft_cleanup_v1')) {
-      const cleanupKey = (key: string) => {
-        try {
-          const value = JSON.parse(localStorage.getItem(key) || '[]');
-          if (Array.isArray(value)) {
-            if (value.some((item: { id?: string }) =>
-              item?.id === 'skin-1' ||
-              item?.id === 'skin-care' ||
-              item?.id === 'NC-84920'
-            )) {
-              localStorage.removeItem(key);
-            }
-          }
-        } catch {
-          // Ignore malformed local data.
-        }
-      };
-      cleanupKey('dofdaa_orders_v1');
-      cleanupKey('dofdaa_brands_v1');
-      cleanupKey('dofdaa_hero_slides_v1');
-      localStorage.removeItem('dofdaa_admin_account');
-      localStorage.setItem('dofdaa_draft_cleanup_v1', 'true');
-    }
-
-    const today = new Date().toISOString().slice(0, 10);
-    try {
-      const saved = JSON.parse(localStorage.getItem('dofdaa_analytics_v1') || '{}');
-      saved[today] = Number(saved[today] || 0) + 1;
-      localStorage.setItem('dofdaa_analytics_v1', JSON.stringify(saved));
-    } catch {
-      localStorage.setItem('dofdaa_analytics_v1', JSON.stringify({ [today]: 1 }));
+    if (window.location.pathname.replace(/\/$/, '') !== '/admin') {
+      if (!supabase) {
+        console.error('Failed to record site visit: Supabase environment variables are missing.');
+      } else {
+        void (async () => {
+          const { error } = await supabase.from('site_visits').insert({ path: window.location.pathname });
+          if (error) console.error('Failed to record site visit in Supabase:', error.message);
+        })().catch((error: unknown) => {
+          console.error('Failed to record site visit in Supabase:', error);
+        });
+      }
     }
 
     const preventContextMenu = (event: MouseEvent) => event.preventDefault();

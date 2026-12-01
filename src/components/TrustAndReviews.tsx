@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useInView } from 'motion/react';
 import { ChevronLeft, ChevronRight, Quote, Star } from 'lucide-react';
-import { CUSTOMER_REVIEWS, WHY_CHOOSE_STATS } from '../data/storeContent';
+import { WHY_CHOOSE_STATS } from '../data/storeContent';
+import { useCatalog } from '../lib/catalog';
 import { useStore } from '../context/StoreContext';
 import { RevealSection } from './MotionPrimitives';
 
@@ -42,11 +43,19 @@ const AnimatedCounter: React.FC<{
 
 export const TrustAndReviews: React.FC = () => {
   const { lang, t, navigateProduct } = useStore();
+  const { reviews, products } = useCatalog();
   const [reviewIdx, setReviewIdx] = useState(0);
 
-  const currentReview = CUSTOMER_REVIEWS[reviewIdx];
+  useEffect(() => {
+    setReviewIdx((index) => reviews.length ? index % reviews.length : 0);
+  }, [reviews.length]);
 
-  if (WHY_CHOOSE_STATS.length === 0 && CUSTOMER_REVIEWS.length === 0) return null;
+  const currentReview = reviews[reviewIdx];
+  const reviewProduct = currentReview
+    ? products.find((product) => product.id === currentReview.productId)
+    : undefined;
+
+  if (WHY_CHOOSE_STATS.length === 0 && reviews.length === 0) return null;
 
   return (
     <div className="bg-gradient-to-b from-white to-[#EEF4F1]/65 py-12 sm:py-16">
@@ -83,6 +92,7 @@ export const TrustAndReviews: React.FC = () => {
       </RevealSection>
 
       {/* Customer Reviews Carousel */}
+      {currentReview && (
       <RevealSection className="mx-auto mt-12 max-w-[1320px] px-4 sm:px-6">
         <div className="relative overflow-hidden rounded-[28px] bg-[#1F473D] p-7 text-white shadow-xl sm:p-12">
           <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
@@ -113,25 +123,23 @@ export const TrustAndReviews: React.FC = () => {
                   </div>
 
                   <p className="mt-4 text-lg font-medium leading-relaxed text-white sm:text-2xl">
-                    “{t(currentReview.quote)}”
+                    “{currentReview.comment}”
                   </p>
 
                   <div className="mt-6 flex flex-wrap items-center gap-3 text-sm">
-                    <span className="font-bold text-white">{t(currentReview.name)}</span>
-                    <span aria-hidden="true" className="text-white/40">
-                      ·
-                    </span>
-                    <span className="text-[#EEF4F1]/80">{t(currentReview.city)}</span>
-                    <span aria-hidden="true" className="text-white/40">
-                      ·
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => navigateProduct(currentReview.productId)}
-                      className="font-semibold text-[#E8B86D] underline-offset-4 hover:underline"
-                    >
-                      {t(currentReview.productName)}
-                    </button>
+                    <span className="font-bold text-white">{currentReview.customerName}</span>
+                    {reviewProduct && (
+                      <>
+                        <span aria-hidden="true" className="text-white/40">·</span>
+                        <button
+                          type="button"
+                          onClick={() => navigateProduct(reviewProduct.id)}
+                          className="font-semibold text-[#E8B86D] underline-offset-4 hover:underline"
+                        >
+                          {t(reviewProduct.name)}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </motion.div>
               </AnimatePresence>
@@ -144,7 +152,7 @@ export const TrustAndReviews: React.FC = () => {
                 aria-label="Previous review"
                 onClick={() =>
                   setReviewIdx(
-                    (i) => (i - 1 + CUSTOMER_REVIEWS.length) % CUSTOMER_REVIEWS.length
+                    (i) => (i - 1 + reviews.length) % reviews.length
                   )
                 }
                 className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition-colors hover:bg-[#E8B86D] hover:text-[#1F473D]"
@@ -154,9 +162,7 @@ export const TrustAndReviews: React.FC = () => {
               <button
                 type="button"
                 aria-label="Next review"
-                onClick={() =>
-                  setReviewIdx((i) => (i + 1) % CUSTOMER_REVIEWS.length)
-                }
+                onClick={() => setReviewIdx((i) => (i + 1) % reviews.length)}
                 className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition-colors hover:bg-[#E8B86D] hover:text-[#1F473D]"
               >
                 <ChevronRight className="h-5 w-5 rtl:rotate-180" />
@@ -165,6 +171,7 @@ export const TrustAndReviews: React.FC = () => {
           </div>
         </div>
       </RevealSection>
+      )}
     </div>
   );
 };

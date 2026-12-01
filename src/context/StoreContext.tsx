@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import {
   AppView,
   CartItem,
@@ -16,7 +17,8 @@ import {
   Product,
 } from '../types/pharmacy';
 import { useCatalog } from '../lib/catalog';
-import { supabase } from '../lib/supabase';
+import { createOrder, readCustomerOrders } from '../lib/adminData';
+import { requireSupabase, supabase } from '../lib/supabase';
 
 export interface FlyingParticle {
   id: string;
@@ -97,7 +99,7 @@ interface StoreContextValue {
   signInDemo: () => void;
   signOutDemo: () => void;
   orders: OrderReceipt[];
-  placeOrder: (receipt: OrderReceipt) => void;
+  placeOrder: (receipt: OrderReceipt) => Promise<void>;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -106,7 +108,7 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { products } = useCatalog();
+  const { products, delivery } = useCatalog();
   const [lang, setLangState] = useState<Language>('en');
   const [view, setView] = useState<AppView>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
@@ -155,29 +157,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [cartBounceKey, setCartBounceKey] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [user, setUser] = useState<UserProfile>(() => {
-    const signedIn = localStorage.getItem('dofdaa_signed_in_v1') === 'true';
-    return {
-      signedIn,
-      name: signedIn ? '' : '',
-      email: '',
-      avatarInitials: signedIn ? 'U' : 'G',
-    };
+  const [user, setUser] = useState<UserProfile>({
+    signedIn: false,
+    name: 'Guest',
+    email: '',
+    avatarInitials: 'G',
   });
-
-  const [orders, setOrders] = useState<OrderReceipt[]>(() => {
-    try {
-      const saved = localStorage.getItem('dofdaa_orders_v1');
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter(
-        (order: OrderReceipt) => order.orderNumber !== 'NC-84920'
-      );
-    } catch {
-      return [];
-    }
-  });
+  const [orders, setOrders] = useState<OrderReceipt[]>([]);
 
   const cartIconRef = useRef<HTMLButtonElement | null>(null);
   const mobileCartIconRef = useRef<HTMLButtonElement | null>(null);
@@ -416,23 +402,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [cartSubtotal, promoCode, user.signedIn]);
 
   const cartTotal = Math.max(0, cartSubtotal - discountAmount);
-  const deliverySettings = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('dofdaa_delivery_v1') || '{}');
-    } catch {
-      return {};
-    }
-  })();
-  const freeShippingThreshold =
-    typeof deliverySettings.freeThreshold === 'number' ? deliverySettings.freeThreshold : 750;
-  const deliveryFee =
-    typeof deliverySettings.deliveryFee === 'number' ? deliverySettings.deliveryFee : 45;
+  const freeShippingThreshold = delivery.freeThreshold;
+  const deliveryFee = delivery.deliveryFee;
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getUser().then(({ data }) => {
-      const account = data.user;
-      if (!account) return;
+    let active = true;
+    const syncUser = async (session: Session | null) => {
+      if (!active) return;
+      const account = session?.user;
+      if (!account) {
+        setUser({ signedIn: false, name: 'Guest', email: '', avatarInitials: 'G' });
+        setOrders([]);
+        return;
+      }
       const name =
         String(account.user_metadata?.full_name || account.user_metadata?.name || '').trim();
       setUser({
@@ -443,9 +426,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
           : 'U',
       });
-      localStorage.setItem('dofdaa_signed_in_v1', 'true');
+      try {
+        const accountOrders = await readCustomerOrders(account.id);
+        if (active) setOrders(accountOrders);
+      } catch (error) {
+        if (active) {
+          showToast(error instanceof Error ? error.message : 'تعذر تحميل طلبات الحساب من قاعدة البيانات.');
+        }
+      }
+    };
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      window.setTimeout(() => { void syncUser(session); }, 0);
     });
-  }, []);
+    supabase.auth.getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return syncUser(data.session);
+      })
+      .catch((error: unknown) => {
+        if (active) showToast(error instanceof Error ? error.message : 'تعذر التحقق من الحساب.');
+      });
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [showToast]);
 
   const signInDemo = useCallback(async () => {
     if (!supabase) {
@@ -459,33 +464,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const redirectTo =
       (import.meta.env.VITE_GOOGLE_REDIRECT_URL as string | undefined) ||
       window.location.origin;
-    await supabase.auth.signInWithOAuth({
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo },
     });
+    if (error) showToast(error.message);
   }, [lang, showToast]);
 
   const signOutDemo = useCallback(async () => {
-    if (supabase) await supabase.auth.signOut();
-    localStorage.setItem('dofdaa_signed_in_v1', 'false');
+    if (supabase) {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        showToast(error.message);
+        return;
+      }
+    }
     setUser({
       signedIn: false,
       name: 'Guest',
       email: '',
       avatarInitials: 'G',
     });
-  }, []);
+    setOrders([]);
+  }, [showToast]);
 
-  const placeOrder = useCallback((receipt: OrderReceipt) => {
-    setOrders((prev) => {
-      const next = [receipt, ...prev];
-      try {
-        localStorage.setItem('dofdaa_orders_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+  const placeOrder = useCallback(async (receipt: OrderReceipt) => {
+    const client = requireSupabase();
+    const { data, error } = await client.auth.getUser();
+    if (error) throw error;
+    await createOrder(receipt, data.user?.id);
+    setOrders((previous) => [receipt, ...previous]);
     setCart([]);
     setPromoCode('');
   }, []);

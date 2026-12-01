@@ -12,12 +12,11 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { ANNOUNCEMENTS } from '../data/storeContent';
 import { useStore } from '../context/StoreContext';
 import { ShimmerImage } from './MotionPrimitives';
 
 export const Header: React.FC = () => {
-  const { categories, products } = useCatalog();
+  const { categories, products, settings } = useCatalog();
   const {
     lang,
     toggleLang,
@@ -38,7 +37,6 @@ export const Header: React.FC = () => {
     user,
   } = useStore();
 
-  const [announcementIdx, setAnnouncementIdx] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
   const [hoveredCatId, setHoveredCatId] = useState<string>(categories[0]?.id || '');
@@ -55,14 +53,6 @@ export const Header: React.FC = () => {
     ],
     []
   );
-
-  useEffect(() => {
-    if (ANNOUNCEMENTS.length < 2) return;
-    const id = window.setInterval(() => {
-      setAnnouncementIdx((prev) => (prev + 1) % ANNOUNCEMENTS.length);
-    }, 4500);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -103,6 +93,7 @@ export const Header: React.FC = () => {
     () => categories.find((c) => c.id === hoveredCatId) || categories[0] || null,
     [hoveredCatId, categories]
   );
+  const announcement = settings.announcement.trim();
 
   const openMegaMenu = () => {
     if (megaMenuTimeoutRef.current) window.clearTimeout(megaMenuTimeoutRef.current);
@@ -127,17 +118,17 @@ export const Header: React.FC = () => {
   return (
     <div className="sticky top-0 z-50">
       {/* 1. Slim Animated Announcement Bar */}
-      {ANNOUNCEMENTS.length > 0 && <div className="hidden h-8 overflow-hidden bg-[#1F473D] text-white sm:flex items-center justify-center px-4">
+      {announcement && <div className="hidden h-8 overflow-hidden bg-[#1F473D] text-white sm:flex items-center justify-center px-4">
         <AnimatePresence mode="wait">
           <motion.p
-            key={announcementIdx}
+            key={announcement}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="text-center text-xs font-medium tracking-wide text-[#EEF4F1] truncate"
           >
-            {t(ANNOUNCEMENTS[announcementIdx])}
+            {announcement}
           </motion.p>
         </AnimatePresence>
       </div>}

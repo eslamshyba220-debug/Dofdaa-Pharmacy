@@ -43,6 +43,8 @@ export const CartDrawer: React.FC = () => {
   const [address, setAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'card'>('cod');
   const [lastReceipt, setLastReceipt] = useState<OrderReceipt | null>(null);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState('');
 
   const shippingFee = cartSubtotal >= freeShippingThreshold || cartSubtotal === 0 ? 0 : deliveryFee;
   const finalTotal = cartTotal + shippingFee;
@@ -56,14 +58,19 @@ export const CartDrawer: React.FC = () => {
     }, 300);
   };
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName.trim() || !phone.trim() || !address.trim()) return;
+    if (orderSubmitting || !customerName.trim() || !phone.trim() || !address.trim()) return;
+    setOrderError('');
+    setOrderSubmitting(true);
     const receipt: OrderReceipt = {
-      orderNumber: `NC-${Math.floor(10000 + Math.random() * 89999)}`,
+      orderNumber: `DF-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`,
       date: new Date().toISOString().slice(0, 10),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       total: finalTotal,
+      subtotal: cartSubtotal,
+      discount: discountAmount,
+      deliveryFee: shippingFee,
       paymentMethod,
       customerName: customerName.trim(),
       phone: phone.trim(),
@@ -78,9 +85,17 @@ export const CartDrawer: React.FC = () => {
         price: item.product.price,
       })),
     };
-    setLastReceipt(receipt);
-    placeOrder(receipt);
-    setStep('confirmed');
+    try {
+      await placeOrder(receipt);
+      setLastReceipt(receipt);
+      setStep('confirmed');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'تعذر حفظ الطلب في قاعدة البيانات.';
+      setOrderError(message);
+      showToast(message);
+    } finally {
+      setOrderSubmitting(false);
+    }
   };
 
   return (
@@ -346,6 +361,7 @@ export const CartDrawer: React.FC = () => {
               ) : (
                 /* Checkout Form */
                 <form id="checkout-form" onSubmit={handlePlaceOrder} className="space-y-4">
+                  {orderError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">{orderError}</p>}
                   <div>
                     <label className="block text-xs font-bold text-[#1F473D]">
                       {lang === 'ar' ? 'الاسم الكامل' : 'Full Name'}
@@ -473,9 +489,12 @@ export const CartDrawer: React.FC = () => {
                   <button
                     type="submit"
                     form="checkout-form"
-                    className="mt-4 w-full rounded-2xl bg-[#1F473D] py-4 text-sm font-extrabold text-white shadow-lg transition-colors hover:bg-[#527A6B]"
+                    disabled={orderSubmitting}
+                    className="mt-4 w-full rounded-2xl bg-[#1F473D] py-4 text-sm font-extrabold text-white shadow-lg transition-colors hover:bg-[#527A6B] disabled:opacity-60"
                   >
-                    {lang === 'ar'
+                    {orderSubmitting
+                      ? (lang === 'ar' ? 'جارٍ حفظ الطلب…' : 'Saving order…')
+                      : lang === 'ar'
                       ? `تأكيد الطلب (${finalTotal} ج.م)`
                       : `Confirm Order (${finalTotal} EGP)`}
                   </button>

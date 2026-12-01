@@ -14,10 +14,14 @@ import {
 import { useStore } from '../context/StoreContext';
 
 export const Footer: React.FC = () => {
-  const { categories } = useCatalog();
+  const { categories, settings } = useCatalog();
   const { lang, t, navigateHome, navigateCategory, setIsQuizOpen, showToast } =
     useStore();
   const [email, setEmail] = useState('');
+  const primaryPhone = settings.phone || '035840040';
+  const whatsapp = settings.whatsapp || '01080506930';
+  const contactEmail = settings.email || 'Dofdaa.pharmacy@gmail.com';
+  const address = settings.address || '٧٨ شارع عبدالسلام عارف – جليم – بجوار بنك QNB';
 
   const handleSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,7 +135,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   type="button"
-                  onClick={() => window.location.href = 'tel:035840040'}
+                  onClick={() => window.location.href = `tel:${primaryPhone}`}
                   className="hover:text-[#E8B86D]"
                 >
                   {lang === 'ar' ? 'سياسة الاستبدال والشحن' : 'Shipping & Returns'}
@@ -148,24 +152,24 @@ export const Footer: React.FC = () => {
             <div className="mt-4 space-y-3 text-xs text-[#EEF4F1]/85">
               <div className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 text-[#E8B86D]" />
-                <a href="tel:035840040" className="tabular-nums" dir="ltr">035840040</a>
+                <a href={`tel:${primaryPhone}`} className="tabular-nums" dir="ltr">{primaryPhone}</a>
               </div>
               <div className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 text-[#E8B86D]" />
-                <a href="tel:01080506930" className="tabular-nums" dir="ltr">01080506930</a>
+                <a href={`tel:${whatsapp}`} className="tabular-nums" dir="ltr">{whatsapp}</a>
               </div>
               <div className="flex items-center gap-2.5">
                 <Mail className="h-4 w-4 text-[#E8B86D]" />
-                <a href="mailto:Dofdaa.pharmacy@gmail.com">Dofdaa.pharmacy@gmail.com</a>
+                <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
               </div>
               <div className="flex items-start gap-2.5 leading-relaxed">
                 <LayoutGrid className="mt-0.5 h-4 w-4 shrink-0 text-[#E8B86D]" />
-                <span>٧٨ شارع عبدالسلام عارف – جليم – بجوار بنك QNB</span>
+                <span>{address}</span>
               </div>
               <button
                 type="button"
                 onClick={() =>
-                    window.open('https://wa.me/201080506930', '_blank', 'noopener,noreferrer')
+                    window.open(`https://wa.me/${whatsapp.replace(/\D/g, '')}`, '_blank', 'noopener,noreferrer')
                 }
                 className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#527A6B] px-4 py-3 text-xs font-bold text-white transition-colors hover:bg-[#E8B86D] hover:text-[#1F473D]"
               >

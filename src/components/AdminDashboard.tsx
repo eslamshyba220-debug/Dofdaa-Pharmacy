@@ -29,9 +29,34 @@ import {
   CheckCircle2,
   CircleX,
 } from 'lucide-react';
-import { BrandItem, Category, HeroSlide, OrderReceipt, Product, ProductReview } from '../types/pharmacy';
-import { mutateCatalog, readAdminCatalog, refreshPublicCatalog } from '../lib/catalog';
-import { supabase } from '../lib/supabase';
+import {
+  BrandItem,
+  Category,
+  CustomerRecord,
+  DeliverySettings,
+  HeroSlide,
+  OrderReceipt,
+  Product,
+  ProductReview,
+  StoreSettings,
+} from '../types/pharmacy';
+import {
+  deleteBrandItem,
+  deleteCatalogItem,
+  refreshPublicCatalog,
+  saveBrandItem,
+  saveCatalogItem,
+  saveStoreSetting,
+} from '../lib/catalog';
+import {
+  readAdminDashboard,
+  removeOrder,
+  removeReview,
+  setOrderStatus,
+  setReviewStatus,
+} from '../lib/adminData';
+import { uploadMedia } from '../lib/media';
+import { requireSupabase, supabase } from '../lib/supabase';
 
 type Tab =
   | 'overview'
@@ -46,21 +71,6 @@ type Tab =
   | 'comments'
   | 'settings';
 
-const ORDER_KEY = 'dofdaa_orders_v1';
-const PRODUCT_KEY = 'dofdaa_products_v1';
-const CATEGORY_KEY = 'dofdaa_categories_v1';
-const DELIVERY_KEY = 'dofdaa_delivery_v1';
-const HERO_KEY = 'dofdaa_hero_slides_v1';
-const BRAND_KEY = 'dofdaa_brands_v1';
-
-const readOrders = (): OrderReceipt[] => {
-  try {
-    return JSON.parse(localStorage.getItem(ORDER_KEY) || '[]');
-  } catch {
-    return [];
-  }
-};
-
 const statusLabel: Record<NonNullable<OrderReceipt['status']>, string> = {
   new: 'طلب جديد',
   confirmed: 'تم التأكيد',
@@ -72,50 +82,27 @@ const statusLabel: Record<NonNullable<OrderReceipt['status']>, string> = {
 export const AdminDashboard: React.FC = () => {
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
-  const [loginUsername, setLoginUsername] = useState('');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [orders, setOrders] = useState<OrderReceipt[]>(readOrders);
+  const [orders, setOrders] = useState<OrderReceipt[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [catalogReady, setCatalogReady] = useState(false);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [catalogError, setCatalogError] = useState('');
   const [catalogNotice, setCatalogNotice] = useState('');
-  const [hasLocalCatalog, setHasLocalCatalog] = useState(() =>
-    localStorage.getItem('dofdaa_catalog_imported_v1') !== 'true' &&
-    [PRODUCT_KEY, CATEGORY_KEY].some((key) => localStorage.getItem(key))
-  );
-  const [delivery, setDelivery] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(DELIVERY_KEY) || 'null') || {
-        deliveryFee: 45,
-        freeThreshold: 750,
-        zones: 'القاهرة والجيزة',
-      };
-    } catch {
-      return { deliveryFee: 45, freeThreshold: 750, zones: 'القاهرة والجيزة' };
-    }
+  const [delivery, setDelivery] = useState<DeliverySettings>({
+    deliveryFee: 45,
+    freeThreshold: 750,
+    zones: 'القاهرة والجيزة',
   });
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
-  const [localHeroSlides, setLocalHeroSlides] = useState<HeroSlide[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(HERO_KEY) || '[]');
-      return Array.isArray(saved) ? saved : [];
-    } catch {
-      return [];
-    }
-  });
-  const [brands, setBrands] = useState<BrandItem[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(BRAND_KEY) || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [brands, setBrands] = useState<BrandItem[]>([]);
   const [editingHeroSlide, setEditingHeroSlide] = useState<HeroSlide | null>(null);
   const [orderSearch, setOrderSearch] = useState('');
   const [productSearch, setProductSearch] = useState('');
@@ -123,65 +110,73 @@ export const AdminDashboard: React.FC = () => {
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [crmSearch, setCrmSearch] = useState('');
   const [categorySearch, setCategorySearch] = useState('');
-  const [reviews, setReviews] = useState<ProductReview[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('dofdaa_reviews_v1') || '[]');
-    } catch {
-      return [];
-    }
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>({
+    shopName: 'صيدلية ضفدع',
+    phone: '',
+    whatsapp: '',
+    email: '',
+    address: '',
+    taxNumber: '',
+    workingHours: 'يوميا من 9 صباحا حتى 12 ليلا',
+    announcement: '',
   });
-  const [settings, setSettings] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('dofdaa_settings_v1') || 'null') || {
-        shopName: 'صيدلية ضفدع',
-        phone: '',
-        whatsapp: '',
-        email: '',
-        address: '',
-        taxNumber: '',
-        workingHours: 'يوميا من 9 صباحا حتى 12 ليلا',
-        announcement: '',
-      };
-    } catch {
-      return {
-        shopName: 'صيدلية ضفدع',
-        phone: '',
-        whatsapp: '',
-        email: '',
-        address: '',
-        taxNumber: '',
-        workingHours: 'يوميا من 9 صباحا حتى 12 ليلا',
-        announcement: '',
-      };
-    }
-  });
+  const [visits, setVisits] = useState<Record<string, number>>({});
 
   useEffect(() => {
     let active = true;
-    fetch('/api/admin', { credentials: 'same-origin' })
-      .then(async (response) => {
-        const result = (await response.json()) as { authenticated?: boolean; error?: string };
-        if (!response.ok) throw new Error(result.error || 'تعذر التحقق من جلسة الدخول.');
-        if (active) setAuthenticated(result.authenticated === true);
+    if (!supabase) {
+      setLoginError('إعدادات Supabase غير مكتملة. تحقق من متغيرات VITE_SUPABASE.');
+      setAuthLoading(false);
+      return;
+    }
+    const client = supabase;
+    const verifySession = async (session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session']) => {
+      if (!active) return;
+      if (!session) {
+        setAuthenticated(false);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const { data, error } = await client
+          .from('user_roles')
+          .select('role')
+          .eq('user_id', session.user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (data?.role !== 'admin') {
+          await client.auth.signOut();
+          setAuthenticated(false);
+          setLoginError('هذا الحساب لا يملك صلاحية مدير.');
+          return;
+        }
+        setAuthenticated(true);
+        setLoginError('');
+      } catch (error) {
+        setAuthenticated(false);
+        setLoginError(error instanceof Error ? error.message : 'تعذر التحقق من صلاحيات المدير.');
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
+      window.setTimeout(() => { void verifySession(session); }, 0);
+    });
+    client.auth.getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return verifySession(data.session);
       })
       .catch((error: unknown) => {
-        if (active) {
-          setLoginError(error instanceof Error ? error.message : 'تعذر الاتصال بخادم تسجيل الدخول.');
-        }
-      })
-      .finally(() => {
-        if (active) setAuthLoading(false);
+        if (!active) return;
+        setLoginError(error instanceof Error ? error.message : 'تعذر التحقق من جلسة الدخول.');
+        setAuthLoading(false);
       });
-
     return () => {
       active = false;
+      authListener.subscription.unsubscribe();
     };
-  }, []);
-
-  useEffect(() => {
-    const sync = () => setOrders(readOrders());
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
   }, []);
 
   const filteredOrders = useMemo(() => {
@@ -213,18 +208,14 @@ export const AdminDashboard: React.FC = () => {
     setLoginError('');
     setLoginSubmitting(true);
     try {
-      const response = await fetch('/api/admin', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+      const { error } = await requireSupabase().auth.signInWithPassword({
+        email: loginEmail.trim(),
+        password: loginPassword,
       });
-      const result = (await response.json()) as { authenticated?: boolean; error?: string };
-      if (!response.ok) throw new Error(result.error || 'تعذر تسجيل الدخول.');
-      setAuthenticated(result.authenticated === true);
+      if (error) throw error;
       setLoginPassword('');
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : 'تعذر الاتصال بخادم تسجيل الدخول.');
+      setLoginError(error instanceof Error ? error.message : 'تعذر تسجيل الدخول.');
     } finally {
       setLoginSubmitting(false);
     }
@@ -232,37 +223,33 @@ export const AdminDashboard: React.FC = () => {
 
   const logout = async () => {
     try {
-      const response = await fetch('/api/admin', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      });
-      const result = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(result.error || 'تعذر تسجيل الخروج.');
-      setAuthenticated(false);
+      const { error } = await requireSupabase().auth.signOut();
+      if (error) throw error;
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : 'تعذر الاتصال بخادم تسجيل الخروج.');
+      setLoginError(error instanceof Error ? error.message : 'تعذر تسجيل الخروج.');
     }
   };
 
-  const saveOrders = (next: OrderReceipt[]) => {
-    setOrders(next);
-    localStorage.setItem(ORDER_KEY, JSON.stringify(next));
-  };
-
-  const updateOrderStatus = (orderNumber: string, status: NonNullable<OrderReceipt['status']>) => {
-    saveOrders(orders.map((order) => (order.orderNumber === orderNumber ? { ...order, status } : order)));
-  };
+  const updateOrderStatus = (orderNumber: string, status: NonNullable<OrderReceipt['status']>) =>
+    catalogAction(() => setOrderStatus(orderNumber, status));
 
   const deleteOrder = (orderNumber: string) => {
     if (!window.confirm('هل تريد حذف هذا الطلب؟')) return;
-    saveOrders(orders.filter((order) => order.orderNumber !== orderNumber));
+    void catalogAction(() => removeOrder(orderNumber));
   };
 
   const loadCatalog = async () => {
-    const catalog = await readAdminCatalog();
+    const catalog = await readAdminDashboard();
     setProducts(catalog.products);
     setCategories(catalog.categories);
     setHeroSlides(catalog.heroSlides);
+    setBrands(catalog.brands);
+    setReviews(catalog.reviews);
+    setOrders(catalog.orders);
+    setCustomers(catalog.customers);
+    setDelivery(catalog.delivery);
+    setSettings(catalog.settings);
+    setVisits(catalog.visits);
     setCatalogReady(true);
     return catalog;
   };
@@ -272,19 +259,21 @@ export const AdminDashboard: React.FC = () => {
     setCatalogBusy(true);
     setCatalogError('');
     setCatalogNotice('');
+    let succeeded = false;
     try {
       await action();
+      succeeded = true;
     } catch (error) {
-      setCatalogError(error instanceof Error ? error.message : 'تعذر حفظ الكتالوج.');
+      setCatalogError(error instanceof Error ? error.message : 'تعذر حفظ البيانات في Supabase.');
     } finally {
-      if (refresh) {
+      if (refresh && succeeded) {
         try {
           await loadCatalog();
         } catch (error) {
           setCatalogReady(false);
-          setCatalogError((previous) => previous || (error instanceof Error ? error.message : 'تعذر تحديث الكتالوج.'));
+          setCatalogError(error instanceof Error ? error.message : 'تعذر تحديث البيانات من Supabase.');
         }
-        void refreshPublicCatalog().catch(() => {});
+        await refreshPublicCatalog();
       }
       setCatalogBusy(false);
     }
@@ -297,30 +286,6 @@ export const AdminDashboard: React.FC = () => {
     }
     void catalogAction(async () => { await loadCatalog(); }, false);
   }, [authenticated]);
-
-  const importLocalCatalog = () => {
-    if (!window.confirm('استيراد المنتجات والأقسام المحفوظة في هذا المتصفح إلى Supabase؟')) return;
-    void catalogAction(async () => {
-      const localCategories = JSON.parse(localStorage.getItem(CATEGORY_KEY) || '[]') as Category[];
-      const localProducts = JSON.parse(localStorage.getItem(PRODUCT_KEY) || '[]') as Product[];
-      if (!Array.isArray(localCategories) || !Array.isArray(localProducts)) {
-        throw new Error('صيغة بيانات الكتالوج المحفوظة في المتصفح غير صالحة.');
-      }
-      const { categories: remoteCategories } = await loadCatalog();
-      const categoryIds = new Set(remoteCategories.map(({ id }) => id));
-      for (const item of localCategories) {
-        await mutateCatalog({ table: 'categories', item, importing: true });
-        categoryIds.add(item.id);
-      }
-      for (const product of localProducts) {
-        const item = categoryIds.has(product.categoryId) ? product : { ...product, categoryId: '' };
-        await mutateCatalog({ table: 'products', item, importing: true });
-      }
-      localStorage.setItem('dofdaa_catalog_imported_v1', 'true');
-      setHasLocalCatalog(false);
-      setCatalogNotice('تم استيراد الكتالوج المحلي إلى Supabase.');
-    });
-  };
 
   const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -336,7 +301,7 @@ export const AdminDashboard: React.FC = () => {
       const imageFile = form.get('productImageFile') as File | null;
       const image =
         imageFile && imageFile.size > 0
-          ? await readImageAsDataUrl(imageFile)
+          ? await uploadMedia(imageFile, 'products')
           : String(form.get('image') || base?.image || '/dofdaa-navbar-logo.png');
       const product: Product = {
         id: base?.id || `product-${crypto.randomUUID()}`,
@@ -364,7 +329,7 @@ export const AdminDashboard: React.FC = () => {
         howToUse: base?.howToUse || { en: '', ar: '' },
         ingredients: base?.ingredients || { en: '', ar: '' },
       };
-      await mutateCatalog({ table: 'products', item: product });
+      await saveCatalogItem('products', product);
       formElement.reset();
       setEditingProduct(null);
     });
@@ -373,7 +338,7 @@ export const AdminDashboard: React.FC = () => {
   const deleteProduct = (id: string) => {
     if (!window.confirm('هل تريد حذف هذا الصنف؟')) return;
     void catalogAction(async () => {
-      await mutateCatalog({ table: 'products', deleteId: id });
+      await deleteCatalogItem('products', id);
       setEditingProduct((current) => current?.id === id ? null : current);
     });
   };
@@ -389,7 +354,7 @@ export const AdminDashboard: React.FC = () => {
       const categoryFile = form.get('categoryFile') as File | null;
       const coverImage =
         categoryFile && categoryFile.size > 0
-          ? await readImageAsDataUrl(categoryFile)
+          ? await uploadMedia(categoryFile, 'categories')
           : String(form.get('categoryImage') || '/dofdaa-navbar-logo.png');
       const category: Category = {
         id: `category-${crypto.randomUUID()}`,
@@ -401,74 +366,30 @@ export const AdminDashboard: React.FC = () => {
         accentBg: '#EEF4F1',
         subCategories: [],
       };
-      await mutateCatalog({ table: 'categories', item: category });
+      await saveCatalogItem('categories', category);
       formElement.reset();
     });
   };
 
   const deleteCategory = (id: string) => {
     if (!window.confirm('هل تريد حذف هذا القسم؟')) return;
-    void catalogAction(() => mutateCatalog({ table: 'categories', deleteId: id }));
+    void catalogAction(() => deleteCatalogItem('categories', id));
   };
 
   const saveDelivery = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const next = {
+    const next: DeliverySettings = {
       deliveryFee: Number(form.get('deliveryFee') || 0),
       freeThreshold: Number(form.get('freeThreshold') || 0),
       zones: String(form.get('zones') || ''),
     };
-    setDelivery(next);
-    localStorage.setItem(DELIVERY_KEY, JSON.stringify(next));
-  };
-
-  const readImageAsDataUrl = (file: File, uploadFromBrowser = true) =>
-    new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const image = new Image();
-        image.onload = () => {
-          const maxWidth = 1920;
-          const scale = Math.min(1, maxWidth / image.naturalWidth);
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(image.naturalWidth * scale);
-          canvas.height = Math.round(image.naturalHeight * scale);
-          const context = canvas.getContext('2d');
-          if (!context) {
-            resolve(String(reader.result));
-            return;
-          }
-          context.drawImage(image, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          const supabaseClient = uploadFromBrowser ? supabase : null;
-          if (!supabaseClient) {
-            resolve(dataUrl);
-            return;
-          }
-          canvas.toBlob(async (blob) => {
-            if (!blob) {
-              resolve(dataUrl);
-              return;
-            }
-            const path = `uploads/${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
-            const { error } = await supabaseClient.storage
-              .from('dofdaa-media')
-              .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
-            if (error) {
-              resolve(dataUrl);
-              return;
-            }
-            const { data } = supabaseClient.storage.from('dofdaa-media').getPublicUrl(path);
-            resolve(data.publicUrl);
-          }, 'image/jpeg', 0.82);
-        };
-        image.onerror = () => reject(new Error('تعذّر قراءة ملف الصورة.'));
-        image.src = String(reader.result);
-      };
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
+    void catalogAction(async () => {
+      await saveStoreSetting('delivery', next);
+      setDelivery(next);
+      setCatalogNotice('تم حفظ إعدادات التوصيل في Supabase.');
     });
+  };
 
   const addHeroSlide = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -480,9 +401,9 @@ export const AdminDashboard: React.FC = () => {
     await catalogAction(async () => {
       let desktopImage = String(data.get('desktopUrl') || '').trim();
       let mobileImage = String(data.get('mobileUrl') || '').trim();
-      if (desktopFile && desktopFile.size > 0) desktopImage = await readImageAsDataUrl(desktopFile, false);
-      if (mobileFile && mobileFile.size > 0) mobileImage = await readImageAsDataUrl(mobileFile, false);
-      if (!desktopImage && !mobileImage && !editingHeroSlide) throw new Error('أضف صورة للبنر.');
+      if (desktopFile && desktopFile.size > 0) desktopImage = await uploadMedia(desktopFile, 'banners');
+      if (mobileFile && mobileFile.size > 0) mobileImage = await uploadMedia(mobileFile, 'banners');
+      if (!desktopImage && !editingHeroSlide?.desktopImage) throw new Error('أضف صورة الديسكتوب للبنر.');
 
       const slide: HeroSlide = {
         id: editingHeroSlide?.id || crypto.randomUUID(),
@@ -499,7 +420,7 @@ export const AdminDashboard: React.FC = () => {
         linkCategoryId: String(data.get('categoryId') || '') || undefined,
         enabled: editingHeroSlide?.enabled ?? true,
       };
-      await mutateCatalog({ table: 'hero_slides', item: slide });
+      await saveCatalogItem('hero_slides', slide);
       setCatalogNotice('تم حفظ البنر في Supabase.');
       setEditingHeroSlide(null);
       form.reset();
@@ -507,30 +428,14 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const toggleHeroSlide = (slide: HeroSlide) =>
-    catalogAction(() => mutateCatalog({ table: 'hero_slides', item: { ...slide, enabled: !slide.enabled } }));
+    catalogAction(() => saveCatalogItem('hero_slides', { ...slide, enabled: !slide.enabled }));
 
   const deleteHeroSlide = (id: string) => {
     if (!window.confirm('هل تريد حذف هذا البنر؟')) return;
     void catalogAction(async () => {
-      await mutateCatalog({ table: 'hero_slides', deleteId: id });
+      await deleteCatalogItem('hero_slides', id);
       if (editingHeroSlide?.id === id) setEditingHeroSlide(null);
     });
-  };
-
-  const importLocalHeroSlides = () => catalogAction(async () => {
-    let remaining = localHeroSlides;
-    for (const slide of localHeroSlides) {
-      await mutateCatalog({ table: 'hero_slides', item: slide, importing: true });
-      remaining = remaining.filter((item) => item.id !== slide.id);
-      localStorage.setItem(HERO_KEY, JSON.stringify(remaining));
-      setLocalHeroSlides(remaining);
-    }
-    setCatalogNotice('تم استيراد البنرات إلى Supabase.');
-  });
-
-  const saveBrands = (next: BrandItem[]) => {
-    setBrands(next);
-    localStorage.setItem(BRAND_KEY, JSON.stringify(next));
   };
 
   const addBrand = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -539,36 +444,33 @@ export const AdminDashboard: React.FC = () => {
     const data = new FormData(form);
     const name = String(data.get('brandName') || '').trim();
     if (!name) return;
-    const file = data.get('brandFile') as File | null;
-    const logo = file && file.size > 0
-      ? await readImageAsDataUrl(file)
-      : String(data.get('brandLogo') || '').trim();
-    const brand: BrandItem = {
-      id: `brand-${Date.now()}`,
-      name,
-      origin: String(data.get('brandOrigin') || '').trim(),
-      logo,
-    };
-    saveBrands([...brands, brand]);
-    form.reset();
+    void catalogAction(async () => {
+      const file = data.get('brandFile') as File | null;
+      const logo = file && file.size > 0
+        ? await uploadMedia(file, 'brands')
+        : String(data.get('brandLogo') || '').trim();
+      const brand: BrandItem = {
+        id: crypto.randomUUID(),
+        name,
+        origin: String(data.get('brandOrigin') || '').trim(),
+        logo,
+      };
+      await saveBrandItem(brand);
+      form.reset();
+    });
   };
 
   const deleteBrand = (id: string) => {
     if (!window.confirm('هل تريد حذف هذه العلامة؟')) return;
-    saveBrands(brands.filter((brand) => brand.id !== id));
+    void catalogAction(() => deleteBrandItem(id));
   };
 
-  const updateReviewStatus = (id: string, status: ProductReview['status']) => {
-    const next = reviews.map((review) => review.id === id ? { ...review, status } : review);
-    setReviews(next);
-    localStorage.setItem('dofdaa_reviews_v1', JSON.stringify(next));
-  };
+  const updateReviewStatus = (id: string, status: ProductReview['status']) =>
+    catalogAction(() => setReviewStatus(id, status));
 
   const deleteReview = (id: string) => {
     if (!window.confirm('هل تريد حذف هذا التعليق؟')) return;
-    const next = reviews.filter((review) => review.id !== id);
-    setReviews(next);
-    localStorage.setItem('dofdaa_reviews_v1', JSON.stringify(next));
+    void catalogAction(() => removeReview(id));
   };
 
   const printInvoice = (order: OrderReceipt) => {
@@ -596,22 +498,11 @@ export const AdminDashboard: React.FC = () => {
       deliveredRevenue,
       orders: orders.length,
       newOrders: orders.filter((order) => order.status === 'new' || !order.status).length,
-      customers: new Set(orders.map((order) => order.phone || order.customerName)).size,
+      customers: customers.length,
       averageOrder: orders.length ? revenue / orders.length : 0,
       conversionBase: 0,
     };
-  }, [orders]);
-
-  const visits = useMemo<Record<string, number>>(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('dofdaa_analytics_v1') || '{}');
-      return parsed && typeof parsed === 'object'
-        ? parsed as Record<string, number>
-        : {};
-    } catch {
-      return {} as Record<string, number>;
-    }
-  }, [tab, orders]);
+  }, [orders, customers]);
 
   const visitDays = useMemo(() => {
     const result: { date: string; label: string; visits: number }[] = [];
@@ -634,32 +525,24 @@ export const AdminDashboard: React.FC = () => {
   );
 
   const customerRows = useMemo(() => {
-    const map = new Map<string, {
-      name: string;
-      phone: string;
-      address: string;
-      orderCount: number;
-      totalSpent: number;
-      lastOrder: string;
-    }>();
-    orders.forEach((order) => {
-      const key = order.phone || order.customerName;
-      if (!key) return;
-      const current = map.get(key) || {
-        name: order.customerName,
-        phone: order.phone || '',
-        address: order.address,
-        orderCount: 0,
-        totalSpent: 0,
-        lastOrder: order.date,
+    return customers.map((customer) => {
+      const customerOrders = orders.filter((order) =>
+        (customer.authUserId && order.customerUserId === customer.authUserId) ||
+        (customer.phone && order.phone === customer.phone)
+      );
+      const latestOrder = customerOrders[0];
+      return {
+        name: customer.name,
+        phone: customer.phone || '',
+        address: customer.address || latestOrder?.address || '',
+        orderCount: customerOrders.length,
+        totalSpent: customerOrders
+          .filter((order) => order.status !== 'cancelled')
+          .reduce((sum, order) => sum + order.total, 0),
+        lastOrder: latestOrder?.date || '',
       };
-      current.orderCount += 1;
-      current.totalSpent += order.status === 'cancelled' ? 0 : order.total;
-      if (order.date >= current.lastOrder) current.lastOrder = order.date;
-      map.set(key, current);
-    });
-    return Array.from(map.values()).sort((a, b) => b.totalSpent - a.totalSpent);
-  }, [orders]);
+    }).sort((a, b) => b.totalSpent - a.totalSpent);
+  }, [customers, orders]);
 
   const filteredCustomers = useMemo(() => {
     const query = crmSearch.trim().toLowerCase();
@@ -734,17 +617,18 @@ export const AdminDashboard: React.FC = () => {
             تسجيل دخول لوحة التحكم
           </h1>
           <p className="mt-2 text-center text-sm text-slate-500">
-            أدخل بيانات الدخول الخاصة بلوحة التحكم
+            سجل الدخول ببريد مسؤول Supabase وكلمة المرور
           </p>
           {loginError && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm font-bold leading-relaxed text-red-700">{loginError}</p>}
           <form onSubmit={loginWithCredentials} className="mt-6 space-y-4">
             <label className="block text-sm font-bold text-slate-700">
-              اسم المستخدم
+              البريد الإلكتروني
               <input
-                autoComplete="username"
+                autoComplete="email"
+                type="email"
                 required
-                value={loginUsername}
-                onChange={(event) => setLoginUsername(event.target.value)}
+                value={loginEmail}
+                onChange={(event) => setLoginEmail(event.target.value)}
                 className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-left outline-none focus:border-[#17372f]"
                 dir="ltr"
               />
@@ -815,6 +699,23 @@ export const AdminDashboard: React.FC = () => {
         </header>
 
         <main className="p-4 lg:p-8">
+          {(catalogBusy || catalogError || catalogNotice) && (
+            <div className="mb-5 flex flex-wrap items-center gap-3 text-sm">
+              {catalogBusy && <p role="status">جارٍ الاتصال بقاعدة البيانات…</p>}
+              {catalogError && <p role="alert" className="text-red-700">{catalogError}</p>}
+              {catalogNotice && <p role="status" className="text-emerald-700">{catalogNotice}</p>}
+              {catalogError && (
+                <button
+                  type="button"
+                  disabled={catalogBusy}
+                  className="rounded-lg border px-3 py-2"
+                  onClick={() => void catalogAction(async () => { await loadCatalog(); }, false)}
+                >
+                  إعادة المحاولة
+                </button>
+              )}
+            </div>
+          )}
           {tab === 'overview' && (
             <>
               <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -975,8 +876,10 @@ export const AdminDashboard: React.FC = () => {
                     workingHours: String(form.get('workingHours') || ''),
                     announcement: String(form.get('announcement') || ''),
                   };
-                  setSettings(next);
-                  localStorage.setItem('dofdaa_settings_v1', JSON.stringify(next));
+                  void catalogAction(async () => {
+                    await saveStoreSetting('contact', next);
+                    setSettings(next);
+                  });
                 }}
                 className="grid gap-4 sm:grid-cols-2"
               >
@@ -1003,17 +906,6 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                   <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">{heroSlides.filter((slide) => slide.enabled).length} بنرات نشطة</span>
                 </div>
-                {catalogError && <p role="alert" className="mb-3 text-sm text-red-700">{catalogError}</p>}
-                {catalogBusy && <p role="status" className="mb-3 text-sm">جارٍ تحديث البنرات…</p>}
-                {catalogNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{catalogNotice}</p>}
-                {catalogError && !catalogReady && (
-                  <button type="button" disabled={catalogBusy} className="mb-3 rounded-lg border px-3 py-2"
-                    onClick={() => void catalogAction(async () => { await loadCatalog(); }, false)}>إعادة المحاولة</button>
-                )}
-                {localHeroSlides.length > 0 && (
-                  <button type="button" disabled={catalogBusy || !catalogReady} className="mb-4 rounded-lg border px-3 py-2 disabled:opacity-60"
-                    onClick={() => void importLocalHeroSlides()}>استيراد البنرات المحفوظة في المتصفح ({localHeroSlides.length})</button>
-                )}
                 {heroSlides.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-slate-200 py-16 text-center">
                     <ImageIcon className="mx-auto h-8 w-8 text-slate-300" />
@@ -1075,23 +967,6 @@ export const AdminDashboard: React.FC = () => {
                   </fieldset>
                 </form>
               </section>
-            </div>
-          )}
-
-          {(tab === 'products' || tab === 'categories') && (
-            <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-              {catalogBusy && <p role="status">جارٍ تحديث الكتالوج…</p>}
-              {catalogError && <p role="alert" className="text-red-700">{catalogError}</p>}
-              {catalogNotice && <p role="status" className="text-emerald-700">{catalogNotice}</p>}
-              {catalogError && !catalogReady && (
-                <button type="button" disabled={catalogBusy} className="rounded-lg border px-3 py-2"
-                  onClick={() => void catalogAction(async () => { await loadCatalog(); }, false)}>إعادة المحاولة</button>
-              )}
-              {hasLocalCatalog && (
-                <button type="button" disabled={catalogBusy || !catalogReady}
-                  className="rounded-lg bg-[#17372f] px-3 py-2 text-white disabled:opacity-50"
-                  onClick={importLocalCatalog}>استيراد المنتجات والأقسام من هذا المتصفح</button>
-              )}
             </div>
           )}
 

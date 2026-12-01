@@ -22,30 +22,36 @@ View your app in AI Studio: https://ai.studio/apps/c713bb86-5e13-4b56-9f27-231c7
 ## Supabase setup
 
 1. Copy `.env.example` to `.env.local` if you are setting up a new checkout.
-   Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the same project.
-   `.env.example` is a template only; keep real values in `.env.local` or the
-   deployment environment, never in the template.
-2. For a new database, run [supabase/schema.sql](./supabase/schema.sql) in the
-   Supabase SQL Editor to create the tables.
-3. Set `SUPABASE_SERVICE_ROLE_KEY` to the Supabase secret key or legacy service
-   role key. Keep it in `.env.local` for local development and in Vercel's
-   server-side environment variables for deployments. Keep the variable name
-   exactly as shown so it stays out of the frontend bundle.
-4. Set `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` on the
-   server. Run `npm run dev` locally and redeploy after changing Vercel
-   environment variables. Customer Google sign-in uses its own Supabase Auth
-   configuration.
+   Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project URL and
+   publishable (or anon) key. These are the only Supabase frontend variables;
+   never add a service-role key to the app or its environment.
+2. Run [supabase/schema.sql](./supabase/schema.sql) in the Supabase SQL Editor
+   for a new or existing database. It creates the data tables and policies,
+   including the CRM customers table and order trigger, and configures the
+   public `dofdaa-media` bucket.
+3. Create the administrator in Supabase Authentication with an email and
+   password. Then run the role assignment below after replacing the email:
 
-Hero banners are saved in `public.hero_slides`; uploaded banner images are
-stored in the public `dofdaa-media` bucket. Existing banners saved only in a
-browser can be imported from the Hero Banners tab after deploying the catalog
-API changes and configuring the server-side Supabase variables above.
+   ```sql
+   insert into public.user_roles (user_id, role)
+   select id, 'admin'
+   from auth.users
+   where lower(email) = lower('admin@example.com')
+   on conflict (user_id) do update set role = excluded.role;
+   ```
 
-### Import the previous catalog
+4. Configure the same two frontend variables in Vercel and redeploy. Sign in
+   at `/admin` using the administrator email and password. Supabase Auth plus
+   `user_roles.role = 'admin'` controls dashboard access; RLS enforces admin
+   permissions for database writes and media uploads.
+5. Customer-facing Google sign-in is separate and requires Google OAuth to be
+   enabled in Supabase Authentication.
 
-Open the dashboard at the same address, in the same browser profile used to
-add the products and categories. Select the import button on Products or
-Categories. The import saves categories first and keeps existing Supabase rows
-when their IDs match. Local data stays in the browser, and a failed import
-can be retried. Products whose old category is missing are imported without a
-category and can be assigned one in the dashboard.
+Products, categories, brands, hero banners, settings, orders, reviews,
+customers, and visits use Supabase; failed reads and writes are surfaced
+instead of being stored as browser-only records. The shopping cart and
+wishlist remain browser-local customer preferences. Previously saved
+browser-only business records are not imported automatically; add them again
+through `/admin`.
+Uploaded brand, category, product, and banner images are stored in the
+`dofdaa-media` bucket, while each form also accepts an image URL.

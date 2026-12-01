@@ -1,7 +1,7 @@
 -- Dofdaa Pharmacy Supabase schema
 -- Run in Supabase Dashboard > SQL Editor after creating the project.
--- After the admin signs in with Google once, replace the email below and
--- run the final INSERT statement at the end of this file.
+-- Create the admin account in Supabase Auth, then assign its role with the
+-- final INSERT statement at the end of this file.
 
 create extension if not exists pgcrypto;
 
@@ -132,6 +132,17 @@ create table if not exists public.orders (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.customers (
+  id uuid primary key default gen_random_uuid(),
+  auth_user_id uuid unique references auth.users(id) on delete set null,
+  full_name text not null default '',
+  phone text unique,
+  email text,
+  address text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists orders_created_at_idx on public.orders(created_at desc);
 create index if not exists orders_phone_idx on public.orders(phone);
 create index if not exists orders_status_idx on public.orders(status);
@@ -189,6 +200,45 @@ drop trigger if exists orders_set_updated_at on public.orders;
 create trigger orders_set_updated_at before update on public.orders
 for each row execute function public.set_updated_at();
 
+drop trigger if exists customers_set_updated_at on public.customers;
+create trigger customers_set_updated_at before update on public.customers
+for each row execute function public.set_updated_at();
+
+create or replace function public.capture_order_customer()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  matched_customer_id uuid;
+begin
+  if new.customer_user_id is not null then
+    select id into matched_customer_id
+    from public.customers
+    where auth_user_id = new.customer_user_id
+    limit 1
+    for update;
+  end if;
+
+  if matched_customer_id is not null then
+    update public.customers
+    set full_name = new.customer_name,
+        address = new.address
+    where id = matched_customer_id;
+  else
+    insert into public.customers (auth_user_id, full_name, phone, address)
+    values (new.customer_user_id, new.customer_name, new.phone, new.address)
+    on conflict do nothing;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists orders_capture_customer on public.orders;
+create trigger orders_capture_customer after insert on public.orders
+for each row execute function public.capture_order_customer();
+
 drop trigger if exists product_reviews_set_updated_at on public.product_reviews;
 create trigger product_reviews_set_updated_at before update on public.product_reviews
 for each row execute function public.set_updated_at();
@@ -203,6 +253,7 @@ alter table public.categories enable row level security;
 alter table public.products enable row level security;
 alter table public.hero_slides enable row level security;
 alter table public.orders enable row level security;
+alter table public.customers enable row level security;
 alter table public.product_reviews enable row level security;
 alter table public.store_settings enable row level security;
 alter table public.site_visits enable row level security;
@@ -256,10 +307,18 @@ drop policy if exists "Admins read orders" on public.orders;
 create policy "Admins read orders"
 on public.orders for select to authenticated
 using ((select public.is_admin()));
+drop policy if exists "Customers read their own orders" on public.orders;
+create policy "Customers read their own orders"
+on public.orders for select to authenticated
+using (customer_user_id = (select auth.uid()));
 drop policy if exists "Public can submit orders" on public.orders;
 create policy "Public can submit orders"
 on public.orders for insert to anon, authenticated
-with check (status = 'new' and total >= 0);
+with check (
+  status = 'new'
+  and total >= 0
+  and (customer_user_id is null or customer_user_id = (select auth.uid()))
+);
 drop policy if exists "Admins manage orders" on public.orders;
 create policy "Admins manage orders"
 on public.orders for update to authenticated
@@ -270,6 +329,16 @@ create policy "Admins delete orders"
 on public.orders for delete to authenticated
 using ((select public.is_admin()));
 
+drop policy if exists "Customers read their own profile" on public.customers;
+create policy "Customers read their own profile"
+on public.customers for select to authenticated
+using (auth_user_id = (select auth.uid()));
+drop policy if exists "Admins manage customers" on public.customers;
+create policy "Admins manage customers"
+on public.customers for all to authenticated
+using ((select public.is_admin()))
+with check ((select public.is_admin()));
+
 drop policy if exists "Public can read approved reviews" on public.product_reviews;
 create policy "Public can read approved reviews"
 on public.product_reviews for select to anon, authenticated
@@ -277,7 +346,10 @@ using (status = 'approved' or (select public.is_admin()));
 drop policy if exists "Public can submit pending reviews" on public.product_reviews;
 create policy "Public can submit pending reviews"
 on public.product_reviews for insert to anon, authenticated
-with check (status = 'pending');
+with check (
+  status = 'pending'
+  and (customer_user_id is null or customer_user_id = (select auth.uid()))
+);
 drop policy if exists "Admins manage reviews" on public.product_reviews;
 create policy "Admins manage reviews"
 on public.product_reviews for all to authenticated
@@ -308,7 +380,7 @@ grant select on public.brands, public.categories, public.products, public.hero_s
 grant insert on public.orders, public.product_reviews, public.site_visits to anon, authenticated;
 grant select, insert, update, delete on public.user_roles, public.brands, public.categories,
   public.products, public.hero_slides, public.orders, public.product_reviews,
-  public.store_settings, public.site_visits to authenticated;
+  public.store_settings, public.site_visits, public.customers to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
@@ -345,8 +417,8 @@ on storage.objects for delete to authenticated
 using (bucket_id = 'dofdaa-media' and (select public.is_admin()));
 
 -- ADMIN SETUP:
--- 1) Sign in once at /admin with the Google account that will own the dashboard.
--- 2) Replace the email below with that exact Google account email, then run:
+-- 1) Create the admin email/password user in Supabase Auth.
+-- 2) Replace the email below with that exact email, then run:
 --
 -- insert into public.user_roles (user_id, role)
 -- select id, 'admin'
