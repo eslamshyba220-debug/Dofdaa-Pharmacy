@@ -28,7 +28,8 @@ View your app in AI Studio: https://ai.studio/apps/c713bb86-5e13-4b56-9f27-231c7
 2. Run [supabase/schema.sql](./supabase/schema.sql) in the Supabase SQL Editor
    for a new or existing database. It creates the data tables and policies,
    including the CRM customers table and order trigger, and configures the
-   public `dofdaa-media` bucket.
+   public `dofdaa-media` bucket. Deploying the app does not run this SQL
+   automatically; apply it manually before using the dashboard.
 3. Create the administrator in Supabase Authentication with an email and
    password. Then run the role assignment below after replacing the email:
 
