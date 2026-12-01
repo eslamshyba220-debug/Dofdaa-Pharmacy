@@ -23,6 +23,8 @@ View your app in AI Studio: https://ai.studio/apps/c713bb86-5e13-4b56-9f27-231c7
 
 1. Copy `.env.example` to `.env.local` if you are setting up a new checkout.
    Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the same project.
+   `.env.example` is a template only; keep real values in `.env.local` or the
+   deployment environment, never in the template.
 2. For a new database, run [supabase/schema.sql](./supabase/schema.sql) in the
    Supabase SQL Editor to create the tables.
 3. Set `SUPABASE_SERVICE_ROLE_KEY` to the Supabase secret key or legacy service
@@ -33,6 +35,11 @@ View your app in AI Studio: https://ai.studio/apps/c713bb86-5e13-4b56-9f27-231c7
    server. Run `npm run dev` locally and redeploy after changing Vercel
    environment variables. Customer Google sign-in uses its own Supabase Auth
    configuration.
+
+Hero banners are saved in `public.hero_slides`; uploaded banner images are
+stored in the public `dofdaa-media` bucket. Existing banners saved only in a
+browser can be imported from the Hero Banners tab after deploying the catalog
+API changes and configuring the server-side Supabase variables above.
 
 ### Import the previous catalog
 

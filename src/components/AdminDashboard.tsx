@@ -100,9 +100,11 @@ export const AdminDashboard: React.FC = () => {
       return { deliveryFee: 45, freeThreshold: 750, zones: 'القاهرة والجيزة' };
     }
   });
-  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(() => {
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
+  const [localHeroSlides, setLocalHeroSlides] = useState<HeroSlide[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem(HERO_KEY) || '[]');
+      const saved = JSON.parse(localStorage.getItem(HERO_KEY) || '[]');
+      return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
     }
@@ -260,6 +262,7 @@ export const AdminDashboard: React.FC = () => {
     const catalog = await readAdminCatalog();
     setProducts(catalog.products);
     setCategories(catalog.categories);
+    setHeroSlides(catalog.heroSlides);
     setCatalogReady(true);
     return catalog;
   };
@@ -420,12 +423,7 @@ export const AdminDashboard: React.FC = () => {
     localStorage.setItem(DELIVERY_KEY, JSON.stringify(next));
   };
 
-  const saveHeroSlides = (next: HeroSlide[]) => {
-    setHeroSlides(next);
-    localStorage.setItem(HERO_KEY, JSON.stringify(next));
-  };
-
-  const readImageAsDataUrl = (file: File) =>
+  const readImageAsDataUrl = (file: File, uploadFromBrowser = true) =>
     new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {
@@ -443,7 +441,7 @@ export const AdminDashboard: React.FC = () => {
           }
           context.drawImage(image, 0, 0, canvas.width, canvas.height);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          const supabaseClient = supabase;
+          const supabaseClient = uploadFromBrowser ? supabase : null;
           if (!supabaseClient) {
             resolve(dataUrl);
             return;
@@ -465,7 +463,7 @@ export const AdminDashboard: React.FC = () => {
             resolve(data.publicUrl);
           }, 'image/jpeg', 0.82);
         };
-        image.onerror = () => reject(reader.error);
+        image.onerror = () => reject(new Error('تعذّر قراءة ملف الصورة.'));
         image.src = String(reader.result);
       };
       reader.onerror = () => reject(reader.error);
@@ -479,44 +477,56 @@ export const AdminDashboard: React.FC = () => {
     const desktopFile = data.get('desktopFile') as File | null;
     const mobileFile = data.get('mobileFile') as File | null;
 
-    let desktopImage = String(data.get('desktopUrl') || '').trim();
-    let mobileImage = String(data.get('mobileUrl') || '').trim();
-    if (desktopFile && desktopFile.size > 0) desktopImage = await readImageAsDataUrl(desktopFile);
-    if (mobileFile && mobileFile.size > 0) mobileImage = await readImageAsDataUrl(mobileFile);
-    if (!desktopImage && !mobileImage) return;
+    await catalogAction(async () => {
+      let desktopImage = String(data.get('desktopUrl') || '').trim();
+      let mobileImage = String(data.get('mobileUrl') || '').trim();
+      if (desktopFile && desktopFile.size > 0) desktopImage = await readImageAsDataUrl(desktopFile, false);
+      if (mobileFile && mobileFile.size > 0) mobileImage = await readImageAsDataUrl(mobileFile, false);
+      if (!desktopImage && !mobileImage && !editingHeroSlide) throw new Error('أضف صورة للبنر.');
 
-    const slide: HeroSlide = {
-      id: editingHeroSlide?.id || `hero-${Date.now()}`,
-      title: {
-        en: String(data.get('titleEn') || '').trim(),
-        ar: String(data.get('titleAr') || '').trim(),
-      },
-      subtitle: {
-        en: String(data.get('subtitleEn') || '').trim(),
-        ar: String(data.get('subtitleAr') || '').trim(),
-      },
-      desktopImage: desktopImage || editingHeroSlide?.desktopImage || '',
-      mobileImage: mobileImage || editingHeroSlide?.mobileImage || '',
-      linkCategoryId: String(data.get('categoryId') || '') || undefined,
-      enabled: editingHeroSlide?.enabled ?? true,
-    };
-    saveHeroSlides(
-      editingHeroSlide
-        ? heroSlides.map((item) => item.id === editingHeroSlide.id ? slide : item)
-        : [...heroSlides, slide]
-    );
-    setEditingHeroSlide(null);
-    form.reset();
+      const slide: HeroSlide = {
+        id: editingHeroSlide?.id || crypto.randomUUID(),
+        title: {
+          en: String(data.get('titleEn') || '').trim(),
+          ar: String(data.get('titleAr') || '').trim(),
+        },
+        subtitle: {
+          en: String(data.get('subtitleEn') || '').trim(),
+          ar: String(data.get('subtitleAr') || '').trim(),
+        },
+        desktopImage: desktopImage || editingHeroSlide?.desktopImage || '',
+        mobileImage: mobileImage || editingHeroSlide?.mobileImage || '',
+        linkCategoryId: String(data.get('categoryId') || '') || undefined,
+        enabled: editingHeroSlide?.enabled ?? true,
+      };
+      await mutateCatalog({ table: 'hero_slides', item: slide });
+      setCatalogNotice('تم حفظ البنر في Supabase.');
+      setEditingHeroSlide(null);
+      form.reset();
+    });
   };
 
-  const toggleHeroSlide = (id: string) => {
-    saveHeroSlides(heroSlides.map((slide) => slide.id === id ? { ...slide, enabled: !slide.enabled } : slide));
-  };
+  const toggleHeroSlide = (slide: HeroSlide) =>
+    catalogAction(() => mutateCatalog({ table: 'hero_slides', item: { ...slide, enabled: !slide.enabled } }));
 
   const deleteHeroSlide = (id: string) => {
-    if (!window.confirm('هل تريد حذف هذه البنر؟')) return;
-    saveHeroSlides(heroSlides.filter((slide) => slide.id !== id));
+    if (!window.confirm('هل تريد حذف هذا البنر؟')) return;
+    void catalogAction(async () => {
+      await mutateCatalog({ table: 'hero_slides', deleteId: id });
+      if (editingHeroSlide?.id === id) setEditingHeroSlide(null);
+    });
   };
+
+  const importLocalHeroSlides = () => catalogAction(async () => {
+    let remaining = localHeroSlides;
+    for (const slide of localHeroSlides) {
+      await mutateCatalog({ table: 'hero_slides', item: slide, importing: true });
+      remaining = remaining.filter((item) => item.id !== slide.id);
+      localStorage.setItem(HERO_KEY, JSON.stringify(remaining));
+      setLocalHeroSlides(remaining);
+    }
+    setCatalogNotice('تم استيراد البنرات إلى Supabase.');
+  });
 
   const saveBrands = (next: BrandItem[]) => {
     setBrands(next);
@@ -993,6 +1003,17 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                   <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">{heroSlides.filter((slide) => slide.enabled).length} بنرات نشطة</span>
                 </div>
+                {catalogError && <p role="alert" className="mb-3 text-sm text-red-700">{catalogError}</p>}
+                {catalogBusy && <p role="status" className="mb-3 text-sm">جارٍ تحديث البنرات…</p>}
+                {catalogNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{catalogNotice}</p>}
+                {catalogError && !catalogReady && (
+                  <button type="button" disabled={catalogBusy} className="mb-3 rounded-lg border px-3 py-2"
+                    onClick={() => void catalogAction(async () => { await loadCatalog(); }, false)}>إعادة المحاولة</button>
+                )}
+                {localHeroSlides.length > 0 && (
+                  <button type="button" disabled={catalogBusy || !catalogReady} className="mb-4 rounded-lg border px-3 py-2 disabled:opacity-60"
+                    onClick={() => void importLocalHeroSlides()}>استيراد البنرات المحفوظة في المتصفح ({localHeroSlides.length})</button>
+                )}
                 {heroSlides.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-slate-200 py-16 text-center">
                     <ImageIcon className="mx-auto h-8 w-8 text-slate-300" />
@@ -1011,10 +1032,10 @@ export const AdminDashboard: React.FC = () => {
                           <p className="font-black text-[#17372f]">{slide.title.ar || slide.title.en || 'بنر بدون عنوان'}</p>
                           <p className="mt-1 text-xs text-slate-400">{slide.subtitle.ar || slide.subtitle.en || 'بدون وصف'}</p>
                           <div className="mt-4 flex items-center justify-between">
-                            <button type="button" onClick={() => toggleHeroSlide(slide.id)} className={`rounded-lg px-3 py-2 text-xs font-bold ${slide.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{slide.enabled ? 'مفعّل' : 'معطّل'}</button>
+                            <button type="button" disabled={catalogBusy || !catalogReady} onClick={() => void toggleHeroSlide(slide)} className={`rounded-lg px-3 py-2 text-xs font-bold ${slide.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{slide.enabled ? 'مفعّل' : 'معطّل'}</button>
                             <div className="flex gap-2">
-                              <button type="button" onClick={() => setEditingHeroSlide(slide)} className="rounded-lg border px-3 py-2 text-xs font-bold hover:bg-slate-50">تعديل</button>
-                              <button type="button" onClick={() => deleteHeroSlide(slide.id)} className="rounded-lg border p-2 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
+                              <button type="button" disabled={catalogBusy || !catalogReady} onClick={() => setEditingHeroSlide(slide)} className="rounded-lg border px-3 py-2 text-xs font-bold hover:bg-slate-50">تعديل</button>
+                              <button type="button" disabled={catalogBusy || !catalogReady} onClick={() => deleteHeroSlide(slide.id)} className="rounded-lg border p-2 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
                             </div>
                           </div>
                         </div>
@@ -1030,26 +1051,28 @@ export const AdminDashboard: React.FC = () => {
                   {editingHeroSlide && <button type="button" onClick={() => setEditingHeroSlide(null)} className="text-slate-400"><X className="h-5 w-5" /></button>}
                 </div>
                 <p className="mb-5 text-xs text-slate-400">المقاس الموصى به: 1920 × 1080 بكسل</p>
-                <form key={editingHeroSlide?.id || 'new-hero'} onSubmit={addHeroSlide} className="space-y-3">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold">صورة الديسكتوب 1920 × 1080</label>
-                    <input name="desktopFile" type="file" accept="image/*" className="w-full text-xs" />
-                    <input name="desktopUrl" defaultValue={editingHeroSlide?.desktopImage.startsWith('data:') ? '' : editingHeroSlide?.desktopImage || ''} placeholder="أو ضع رابط الصورة" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold">صورة الموبايل (اختياري)</label>
-                    <input name="mobileFile" type="file" accept="image/*" className="w-full text-xs" />
-                    <input name="mobileUrl" defaultValue={editingHeroSlide?.mobileImage.startsWith('data:') ? '' : editingHeroSlide?.mobileImage || ''} placeholder="أو ضع رابط صورة الموبايل" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
-                  </div>
-                  <input name="titleAr" defaultValue={editingHeroSlide?.title.ar || ''} placeholder="عنوان العرض بالعربية" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
-                  <input name="titleEn" defaultValue={editingHeroSlide?.title.en || ''} placeholder="Offer title in English" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
-                  <textarea name="subtitleAr" defaultValue={editingHeroSlide?.subtitle.ar || ''} placeholder="نص العرض بالعربية" rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
-                  <textarea name="subtitleEn" defaultValue={editingHeroSlide?.subtitle.en || ''} placeholder="Offer subtitle" rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
-                  <select name="categoryId" defaultValue={editingHeroSlide?.linkCategoryId || ''} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
-                    <option value="">بدون زر أو رابط</option>
-                    {categories.map((category) => <option key={category.id} value={category.id}>{category.name.ar || category.name.en}</option>)}
-                  </select>
-                  <button className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17372f] py-3 text-sm font-bold text-white"><Plus className="h-4 w-4" />{editingHeroSlide ? 'حفظ تعديل البنر' : 'إضافة البنر'}</button>
+                <form key={editingHeroSlide?.id || 'new-hero'} onSubmit={addHeroSlide}>
+                  <fieldset disabled={catalogBusy || !catalogReady} className="space-y-3 disabled:opacity-60">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold">صورة الديسكتوب 1920 × 1080</label>
+                      <input name="desktopFile" type="file" accept="image/*" className="w-full text-xs" />
+                      <input name="desktopUrl" defaultValue={editingHeroSlide?.desktopImage.startsWith('data:') ? '' : editingHeroSlide?.desktopImage || ''} placeholder="أو ضع رابط الصورة" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold">صورة الموبايل (اختياري)</label>
+                      <input name="mobileFile" type="file" accept="image/*" className="w-full text-xs" />
+                      <input name="mobileUrl" defaultValue={editingHeroSlide?.mobileImage.startsWith('data:') ? '' : editingHeroSlide?.mobileImage || ''} placeholder="أو ضع رابط صورة الموبايل" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+                    </div>
+                    <input name="titleAr" defaultValue={editingHeroSlide?.title.ar || ''} placeholder="عنوان العرض بالعربية" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+                    <input name="titleEn" defaultValue={editingHeroSlide?.title.en || ''} placeholder="Offer title in English" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+                    <textarea name="subtitleAr" defaultValue={editingHeroSlide?.subtitle.ar || ''} placeholder="نص العرض بالعربية" rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+                    <textarea name="subtitleEn" defaultValue={editingHeroSlide?.subtitle.en || ''} placeholder="Offer subtitle" rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+                    <select name="categoryId" defaultValue={editingHeroSlide?.linkCategoryId || ''} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
+                      <option value="">بدون زر أو رابط</option>
+                      {categories.map((category) => <option key={category.id} value={category.id}>{category.name.ar || category.name.en}</option>)}
+                    </select>
+                    <button className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17372f] py-3 text-sm font-bold text-white"><Plus className="h-4 w-4" />{editingHeroSlide ? 'حفظ تعديل البنر' : 'إضافة البنر'}</button>
+                  </fieldset>
                 </form>
               </section>
             </div>

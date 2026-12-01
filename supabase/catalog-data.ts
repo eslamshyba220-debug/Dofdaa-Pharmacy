@@ -1,13 +1,49 @@
+import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Category, Product } from '../src/types/pharmacy';
+import type { Category, HeroSlide, Product } from '../src/types/pharmacy';
 import type { AdminApiRequest, AdminApiResponse } from '../api/admin';
 
-export type Catalog = { products: Product[]; categories: Category[] };
+export type Catalog = { products: Product[]; categories: Category[]; heroSlides: HeroSlide[] };
 
 export type CatalogMutation =
   | { table: 'products'; item: Product; importing?: boolean }
   | { table: 'categories'; item: Category; importing?: boolean }
-  | { table: 'products' | 'categories'; deleteId: string };
+  | { table: 'hero_slides'; item: HeroSlide; importing?: boolean }
+  | { table: 'products' | 'categories' | 'hero_slides'; deleteId: string };
+
+type HeroRow = {
+  id: string;
+  title: HeroSlide['title'];
+  subtitle: HeroSlide['subtitle'];
+  desktop_image: string;
+  mobile_image: string | null;
+  link_category_id: string | null;
+  is_active: boolean;
+};
+
+const heroFields = 'id,title,subtitle,desktop_image,mobile_image,link_category_id,is_active';
+
+function readHero(row: HeroRow): HeroSlide {
+  return {
+    id: row.id, title: row.title, subtitle: row.subtitle,
+    desktopImage: row.desktop_image, mobileImage: row.mobile_image ?? '',
+    linkCategoryId: row.link_category_id ?? undefined, enabled: row.is_active,
+  };
+}
+
+async function storeHeroImage(client: SupabaseClient, image: string) {
+  if (!image.startsWith('data:')) return image;
+  const match = /^data:(image\/(?:jpeg|png|webp|avif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+  if (!match) throw new Error('Invalid banner image');
+  const [, contentType, encoded] = match;
+  const bytes = Buffer.from(encoded, 'base64');
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const path = 'banners/' + hash + '.' + contentType.split('/')[1];
+  const bucket = client.storage.from('dofdaa-media');
+  const { error } = await bucket.upload(path, bytes, { contentType, upsert: true });
+  if (error) throw error;
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
 
 type CategoryRow = {
   id: string; name: Category['name']; description: Category['description'];
@@ -31,6 +67,25 @@ type ProductRow = {
 const categoryFields = 'id,name,description,cover_image,icon_name,tint_color,accent_bg,bento_span,sub_categories';
 const productFields = 'id,category_id,sub_category_id,brand_id,brand_name,name,short_note,price,old_price,rating,review_count,in_stock,is_new,is_best_seller,is_flash_deal,size,variants,image_url,gallery,concerns,suitable_for,description,how_to_use,ingredients';
 const placeholderImage = '/dofdaa-navbar-logo.png';
+
+type Table = CatalogMutation['table'];
+
+class CatalogReadError extends Error {
+  constructor(
+    readonly table: Table,
+    readonly code: string | undefined,
+    message: string
+  ) {
+    super(message);
+    this.name = 'CatalogReadError';
+  }
+}
+
+const tableLabels: Record<Table, string> = {
+  products: 'المنتجات',
+  categories: 'الأقسام',
+  hero_slides: 'البنرات',
+};
 
 function readCategory(row: CategoryRow): Category {
   return {
@@ -75,17 +130,15 @@ function writeProduct(item: Product, brandId: string | null): ProductRow {
   };
 }
 
-type Table = CatalogMutation['table'];
-
 async function readRows<Row>(client: SupabaseClient, table: Table, fields: string, publicOnly: boolean): Promise<Row[]> {
   const rows: Row[] = [];
   const pageSize = 100;
   for (let offset = 0; ; offset += pageSize) {
     let query = client.from(table).select(fields);
     if (publicOnly) query = query.eq('is_active', true);
-    const { data, error } = await query.order('sort_order').order('created_at', { ascending: table === 'categories' })
+    const { data, error } = await query.order('sort_order').order('created_at', { ascending: table !== 'products' })
       .order('id').range(offset, offset + pageSize - 1).overrideTypes<Row[], { merge: false }>();
-    if (error) throw error;
+    if (error) throw new CatalogReadError(table, error.code, error.message);
     rows.push(...data);
     if (data.length < pageSize) return rows;
   }
@@ -101,15 +154,16 @@ export async function handleCatalog(request: AdminApiRequest, response: AdminApi
   try {
     const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     if (request.method === 'GET') {
-      const [products, categories] = await Promise.all([
+      const [products, categories, heroSlides] = await Promise.all([
         readRows<ProductRow>(client, 'products', productFields, publicOnly),
         readRows<CategoryRow>(client, 'categories', categoryFields, publicOnly),
+        readRows<HeroRow>(client, 'hero_slides', heroFields, publicOnly),
       ]);
-      return response.status(200).json({ products: products.map(readProduct), categories: categories.map(readCategory) });
+      return response.status(200).json({ products: products.map(readProduct), categories: categories.map(readCategory), heroSlides: heroSlides.map(readHero) });
     }
 
     const body = request.body as CatalogMutation | null;
-    if (!body || (body.table !== 'products' && body.table !== 'categories')) {
+    if (!body || (body.table !== 'products' && body.table !== 'categories' && body.table !== 'hero_slides')) {
       return response.status(400).json({ error: 'طلب الكتالوج غير صالح.' });
     }
     if ('deleteId' in body) {
@@ -117,6 +171,32 @@ export async function handleCatalog(request: AdminApiRequest, response: AdminApi
         return response.status(400).json({ error: 'معرّف الحذف غير صالح.' });
       }
       const { error } = await client.from(body.table).delete().eq('id', body.deleteId);
+      if (error) throw error;
+    } else if (body.table === 'hero_slides') {
+      const item = body.item;
+      if (typeof item?.id !== 'string' || !item.id || !item.title || !item.subtitle ||
+          typeof item.desktopImage !== 'string' || typeof item.mobileImage !== 'string' ||
+          (!item.desktopImage && !item.mobileImage) || typeof item.enabled !== 'boolean') {
+        return response.status(400).json({ error: 'بيانات البنر غير صالحة.' });
+      }
+
+      let categoryId = item.linkCategoryId || null;
+      if (categoryId && body.importing) {
+        const { data, error } = await client.from('categories').select('id').eq('id', categoryId).maybeSingle();
+        if (error) throw error;
+        categoryId = data?.id ?? null;
+      }
+      const [desktopImage, mobileImage] = await Promise.all([
+        storeHeroImage(client, item.desktopImage),
+        storeHeroImage(client, item.mobileImage),
+      ]);
+      const row: HeroRow = {
+        id: item.id, title: item.title, subtitle: item.subtitle, desktop_image: desktopImage,
+        mobile_image: mobileImage || null, link_category_id: categoryId, is_active: item.enabled,
+      };
+      const { error } = await client.from('hero_slides').upsert(row, {
+        onConflict: 'id', ignoreDuplicates: body.importing === true,
+      });
       if (error) throw error;
     } else {
       if (typeof body.item?.id !== 'string' || !body.item.id || !body.item.name) {
@@ -140,10 +220,23 @@ export async function handleCatalog(request: AdminApiRequest, response: AdminApi
     return response.status(200).json({ saved: true });
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
-    console.error('Catalog request failed', code ?? 'connection error');
+    const readError = error instanceof CatalogReadError ? error : null;
+    const requestBody = request.body as { table?: unknown } | null;
+    const table = readError?.table ??
+      (typeof requestBody?.table === 'string' ? requestBody.table : undefined);
+    console.error('Catalog request failed', {
+      operation: request.method === 'GET' ? 'read' : 'write',
+      table,
+      code: code ?? null,
+      message: error instanceof Error ? error.message : 'Unknown error',
+    });
     return response.status(code === '23503' ? 409 : 502).json({
       error: code === '23503'
-        ? 'القسم المرتبط غير موجود في Supabase. راجع القسم قبل حفظ المنتج.'
+        ? 'القسم المرتبط غير موجود في Supabase. راجع القسم قبل الحفظ.'
+        : readError
+          ? `تعذرت قراءة جدول ${tableLabels[readError.table]} من Supabase (رمز ${code || 'غير معروف'}). راجع إعدادات الاتصال وأعمدة الجدول.${publicOnly ? '' : ` التفاصيل: ${readError.message}`}`
+          : code
+            ? `تعذر تنفيذ العملية في Supabase (رمز ${code}). راجع سجلات الخادم.`
         : 'تعذر تنفيذ العملية في Supabase. راجع إعدادات الاتصال والجداول وحاول مرة أخرى.',
     });
   }

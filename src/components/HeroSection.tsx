@@ -1,24 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { HeroSlide } from '../types/pharmacy';
-
-const HERO_KEY = 'dofdaa_hero_slides_v1';
-
-const readSlides = (): HeroSlide[] => {
-  try {
-    const saved = localStorage.getItem(HERO_KEY);
-    const parsed = saved ? JSON.parse(saved) : [];
-    return Array.isArray(parsed) ? parsed.filter((slide) => slide.enabled) : [];
-  } catch {
-    return [];
-  }
-};
+import { useCatalog } from '../lib/catalog';
 
 export const HeroSection: React.FC = () => {
   const { lang, t, navigateCategory } = useStore();
-  const slides = useMemo(readSlides, []);
+  const { heroSlides: slides } = useCatalog();
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
@@ -64,12 +52,12 @@ export const HeroSection: React.FC = () => {
   return (
     <section className="relative overflow-hidden bg-[#eef4f1]" aria-label={lang === 'ar' ? 'عروض صيدلية ضفدع' : 'Dofdaa promotions'}>
       <div className="relative h-[420px] sm:h-[500px] lg:h-[min(620px,calc(100vh-120px))]">
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="sync">
           <motion.article
             key={active.id}
-            initial={{ opacity: 0.25, scale: 1.015 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ opacity: 0.25, scale: 1.015, x: '100%' }}
+            animate={{ opacity: 1, scale: 1, x: 0 }}
+            exit={{ opacity: 0, x: '-100%' }}
             transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
             className="absolute inset-0"
           >

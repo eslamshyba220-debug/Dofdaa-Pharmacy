@@ -24,7 +24,7 @@ export async function mutateCatalog(mutation: CatalogMutation) {
   });
 }
 
-let catalog: Catalog = { products: [], categories: [] };
+let catalog: Catalog = { products: [], categories: [], heroSlides: [] };
 let loaded = false;
 let pending: Promise<void> | undefined;
 const listeners = new Set<() => void>();
